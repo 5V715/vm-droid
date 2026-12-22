@@ -28,13 +28,19 @@ object Addresses {
      * If there is none, those of other interfaces, such as a VPN or one with a name not known here:
      * they may work, and the server listens on them too.
      */
-    @JvmName("usableInterfaces")
-    fun usable(interfaces: List<NetworkInterface>): List<String> = usable(interfaces.mapNotNull(::read))
-
     fun usable(interfaces: List<Interface>): List<String> {
         val candidates = interfaces.filter { it.isUp && !it.isLoopback && !it.isNamed(INTERNAL) }
         return hosts(candidates.filter { it.isNamed(LOCAL) }).ifEmpty { hosts(candidates) }
     }
+
+    /** For the log: the interfaces that are up or have an address, without loopback. */
+    fun describe(interfaces: List<Interface>): String = interfaces
+        .filter { !it.isLoopback && (it.isUp || it.addresses.isNotEmpty()) }
+        .joinToString { "${it.name} (${(listOf(if (it.isUp) "up" else "down") + it.addresses.map(::host)).joinToString()})" }
+        .ifEmpty { "none" }
+        .let { "Network interfaces: $it" }
+
+    fun read(interfaces: List<NetworkInterface>): List<Interface> = interfaces.mapNotNull(::read)
 
     private fun Interface.isNamed(prefixes: List<String>) = prefixes.any(name::startsWith)
 

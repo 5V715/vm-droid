@@ -75,7 +75,7 @@ class AddressesTest {
     @Test
     fun realInterfacesAreAdapted() {
         val real: List<NetworkInterface> = NetworkInterface.getNetworkInterfaces().toList()
-        val shown = Addresses.usable(real)
+        val shown = Addresses.usable(Addresses.read(real))
         assertEquals(emptyList<String>(), shown.filter { it.startsWith("127.") || it.startsWith("[fe80") })
     }
 
@@ -106,5 +106,25 @@ class AddressesTest {
         val own = listOf("avf_tap_fixed", "crosvm_tap", "vmnic0", "dummy0").map { network(it, "192.168.0.1") }
         assertEquals(emptyList<String>(), Addresses.usable(own))
         assertEquals(listOf("10.1.2.3"), Addresses.usable(own + network("rmnet0", "10.1.2.3")))
+    }
+
+    @Test
+    fun theLogNamesEveryInterfaceThatMatters() {
+        val scoped = java.net.Inet6Address.getByAddress(null, InetAddress.getByName("fe80::1").address, 3)
+        assertEquals(
+            "Network interfaces: wlan0 (up, 192.168.1.5, [fe80::1]), ncm0 (up, 10.72.1.1), rmnet0 (down, 10.1.2.3), usb0 (up)",
+            Addresses.describe(
+                listOf(
+                    network("lo", "127.0.0.1", loopback = true),
+                    Addresses.Interface("wlan0", isUp = true, isLoopback = false, listOf(InetAddress.getByName("192.168.1.5"), scoped)),
+                    network("ncm0", "10.72.1.1"),
+                    network("rmnet0", "10.1.2.3", up = false),
+                    // Phones have dozens of these.
+                    network("rmnet1", up = false),
+                    network("usb0"),
+                ),
+            ),
+        )
+        assertEquals("Network interfaces: none", Addresses.describe(emptyList()))
     }
 }

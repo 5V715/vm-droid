@@ -201,11 +201,14 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   guest's PCM and sets the pace. So the app needs no `RECORD_AUDIO`, and the microphone stays closed.
   The fallback (Opus from `MediaCodec` over a data channel, decoded with WebCodecs) was not needed; the
   track also brings the browser's own jitter buffer and works without WebCodecs. The phone keeps no
-  sound in reserve. After 200 ms of silence it pauses the track's encoding. libwebrtc's filters for
+  sound in reserve: it waits up to 40 ms for the next piece before it fills in silence. After 200 ms of silence it pauses the track's encoding. libwebrtc's filters for
   voices are off. Browsers get stereo only if the offer says `stereo=1`, so the page adds it. Picture and
   sound are separate streams, because a browser holds the picture back to match the sound of the same
   stream. The page plays the sound in its own audio element, which may need a first click.
 - **ICE:** host candidates only in milestone 1 (same network). No STUN or TURN servers are contacted.
+  libwebrtc's network monitor is off: it knows only the networks that the phone itself uses, and makes
+  libwebrtc ignore every other interface, such as USB tethering. The app's log names the interfaces and
+  the addresses offered.
 - **Reconnect:** the page reconnects by itself while its session is valid. The VM and its programs
   are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
   copying frames.

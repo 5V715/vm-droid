@@ -34,6 +34,7 @@ import java.net.NetworkInterface
 import java.net.SocketException
 import java.security.SecureRandom
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 /** [fingerprint] is null until the server runs. [problem] says why it does not. */
 data class EndpointView(
@@ -84,6 +85,9 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
 
     private val mutableView = MutableStateFlow(EndpointView())
     val view: StateFlow<EndpointView> = mutableView
+
+    /** The last line about them. Several threads read the addresses. */
+    private val interfacesLogged = AtomicReference<String>()
 
     private val networks = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = readAddresses()
@@ -160,12 +164,14 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     }
 
     private fun readAddresses() {
-        val hosts = try {
-            Addresses.usable(NetworkInterface.getNetworkInterfaces()?.toList().orEmpty())
+        val interfaces = try {
+            Addresses.read(NetworkInterface.getNetworkInterfaces()?.toList().orEmpty())
         } catch (_: SocketException) {
             return // The next change or tick asks again.
         }
-        mutableView.update { it.copy(addresses = hosts) }
+        val line = Addresses.describe(interfaces)
+        if (interfacesLogged.getAndSet(line) != line) vm.log(line)
+        mutableView.update { it.copy(addresses = Addresses.usable(interfaces)) }
     }
 
     /** Returns at once; the port is free for the next [start], which waits for this. Call it once. */

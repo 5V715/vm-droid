@@ -95,3 +95,7 @@ browser on the same Wi-Fi.
 - [ ] Mute in the toolbar silences the browser, again brings the sound back, and it stays muted across a reconnect.
 - [ ] After opening the page while still logged in, the toolbar says "Sound is off — click to turn it on" where the browser wants a click; any
       click or key on the desktop starts the sound. Try Chrome, Firefox and Safari.
+- [ ] USB tethering, with the phone's Wi-Fi still connected: log in on the address of the USB network. The desktop appears, and the app's
+      Log has "Network interfaces: …" and "Stream address offered: …" lines with that address.
+- [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access.
+- [ ] A short sound right after a silence, such as a notification, plays without a click or a gap in its first moments.

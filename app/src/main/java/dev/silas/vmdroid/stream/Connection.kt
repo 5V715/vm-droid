@@ -1,6 +1,7 @@
 package dev.silas.vmdroid.stream
 
 import android.os.Handler
+import android.os.SystemClock
 import dev.silas.vmdroid.vm.VmController
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
@@ -50,6 +51,7 @@ internal class Connection(
         error("libwebrtc made no connection")
     }
 
+    private val route = RouteReport(SystemClock::elapsedRealtime)
     private var closed = false
     private var channel: DataChannel? = null
     private var channelOpen = false
@@ -140,10 +142,20 @@ internal class Connection(
         log("Browser connection: ${state.name.lowercase()}")
         handler.removeCallbacks(tick)
         when (state) {
-            PeerConnection.PeerConnectionState.CONNECTED -> everySecond()
-            PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> onEnd(this, null)
+            PeerConnection.PeerConnectionState.CONNECTED -> {
+                route.connected()
+                everySecond()
+            }
+            PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> {
+                iceChanged(peer.iceConnectionState())
+                onEnd(this, null)
+            }
             else -> showStats(null)
         }
+    }
+
+    private fun iceChanged(state: PeerConnection.IceConnectionState) {
+        if (state == PeerConnection.IceConnectionState.FAILED) route.failed()?.let(log)
     }
 
     /** Only while connected. */
@@ -229,6 +241,7 @@ internal class Connection(
     override fun close() {
         if (closed) return
         closed = true
+        route.closed()?.let(log)
         handler.removeCallbacks(tick)
         handler.removeCallbacks(retry)
         engine.encoders.onFailure = {}
@@ -303,8 +316,11 @@ internal class Connection(
 
     private inner class Events : PeerConnection.Observer {
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = onThread { stateChanged(state) }
-        override fun onIceCandidate(candidate: IceCandidate) =
-            onThread { send(SignalMessages.candidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)) }
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = onThread { iceChanged(state) }
+        override fun onIceCandidate(candidate: IceCandidate) = onThread {
+            route.offered(candidate.sdp)?.let(log)
+            send(SignalMessages.candidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex))
+        }
 
         // Also when closed: the object is ours to dispose.
         override fun onDataChannel(channel: DataChannel) {
@@ -312,7 +328,6 @@ internal class Connection(
         }
 
         override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
-        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit

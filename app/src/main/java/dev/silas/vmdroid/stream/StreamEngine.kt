@@ -44,6 +44,9 @@ internal class StreamEngine(context: Context, sound: GuestAudio, log: (String) -
                 .setOptions(
                     PeerConnectionFactory.Options().apply {
                         networkIgnoreMask = PeerConnectionFactory.Options.ADAPTER_TYPE_LOOPBACK
+                        // It knows only the networks that the phone itself uses. While it runs, libwebrtc
+                        // ignores all other interfaces: USB tethering and the phone's own hotspot.
+                        disableNetworkMonitor = true
                     },
                 )
                 .setAudioDeviceModule(recorder)
