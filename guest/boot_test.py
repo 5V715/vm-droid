@@ -79,16 +79,23 @@ class Screen:
 def check_menu(before, after, x, y):
     """The menu opens with its corner at the pointer, so that is where the picture has to change."""
     changed = np.abs(before - after).max(axis=2) > 16
-    rows, columns = np.nonzero(changed[40:])  # without the bar and its clock
-    print(f"  right click at {x},{y}: the changes span x {columns.min(initial=9999)}..{columns.max(initial=-1)}, "
-          f"y {rows.min(initial=9999) + 40}..{rows.max(initial=-1) + 40}")
-    here = changed[y + 10:y + 110, x + 10:x + 80].mean()
     height, width = changed.shape
+    print(f"  right click at {x},{y}")
+    # What else changed, for the log: the pointer itself, for example.
+    for top in range(40, height, 40):  # without the bar and its clock
+        for left in range(0, width, 40):
+            tile = changed[top:top + 40, left:left + 40]
+            if tile.any() and not (x - 40 < left < x + 240 and y - 40 < top < y + 320):
+                rows, columns = np.nonzero(tile)
+                at = top + rows[0], left + columns[0]
+                print(f"    {tile.sum()} pixels from {left + columns.min()},{top + rows.min()} to {left + columns.max()},"
+                      f"{top + rows.max()}, the first from {before[at]} to {after[at]}")
+    here = changed[y + 10:y + 110, x + 10:x + 80].mean()
     far_x, far_y = (0 if x > width / 2 else width - 300), (40 if y > height / 2 else height - 200)
     far = changed[far_y:far_y + 200, far_x:far_x + 300].mean()
     print(f"  changed there {here:.1%}, in the opposite corner {far:.1%}")
     assert here > 0.5, "the menu is not where the pointer is"
-    assert far < 0.001, "something changed far away from the pointer"
+    assert far < 0.02, "the menu is far away from the pointer"  # a pointer that was there is less than that
 
 
 def changed_share(a, b):
@@ -265,12 +272,13 @@ try:
     # The same with the absolute pointer, which only says where it is, somewhere else.
     send((agent.EV_KEY, 1, 1), (agent.EV_KEY, 1, 0))
     screen.settle()
+    closed = screen.picture("2-closed.png", size)
     spot = (900, 400)
     send(*((agent.EV_ABS, axis, round((spot[axis] + 0.5) * 65535 / size[axis])) for axis in (0, 1)), kind=agent.ABS_INPUT)
     send((agent.EV_KEY, 0x111, 1), kind=agent.ABS_INPUT)
     send((agent.EV_KEY, 0x111, 0), kind=agent.ABS_INPUT)
     screen.settle()
-    check_menu(before, screen.picture("2-menu-absolute.png", size), *spot)
+    check_menu(closed, screen.picture("2-menu-absolute.png", size), *spot)
 
     # Escape, then Super+Enter opens a terminal: proves the keyboard.
     for code, value in ((1, 1), (1, 0), (125, 1), (28, 1), (28, 0), (125, 0)):
