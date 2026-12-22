@@ -10,6 +10,8 @@ import dev.silas.vmdroid.vm.Fallback
 import dev.silas.vmdroid.vm.GraphicsChoice
 import dev.silas.vmdroid.vm.GuestImage
 import dev.silas.vmdroid.vm.Outcome
+import dev.silas.vmdroid.vm.Settings
+import dev.silas.vmdroid.vm.SettingsStore
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -70,6 +72,18 @@ class FallbackTest {
         val image = java.io.File("../guest/overlay/etc/glassvm/version").readText().trim().toInt()
         assertEquals(dev.silas.vmdroid.link.GuestInfo.NEEDED_VERSION, image)
         assertTrue(dev.silas.vmdroid.link.GuestInfo("", true, image - 1).isOld)
+    }
+
+    @Test
+    fun `an unknown largest size becomes the default`() {
+        val default = Settings(GraphicsChoice.AUTO, 3072, "de")
+        assertEquals(1920 to 1200, default.maxWidth to default.maxHeight)
+        for (choice in listOf(1920 to 1200, 2560 to 1440, 3840 to 2160)) {
+            assertEquals(choice, SettingsStore.sizeChoice(choice.first, choice.second))
+        }
+        for (bad in listOf(0 to 0, 1920 to 1440, 7680 to 4320, -1 to -1)) {
+            assertEquals(1920 to 1200, SettingsStore.sizeChoice(bad.first, bad.second))
+        }
     }
 
     @Test

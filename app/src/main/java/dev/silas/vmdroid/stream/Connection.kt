@@ -228,8 +228,9 @@ internal class Connection(
         step { track.dispose() }
         step { source.dispose() }
         step { showStats(null) }
-        step { vm.setDisplay(null) }
+        // The bridge first: until then a delayed change of size could switch the display on again.
         step { bridge.onClose() }
+        step { vm.setDisplay(null) }
     }
 
     private fun step(action: () -> Unit) {

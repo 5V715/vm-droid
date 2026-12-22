@@ -16,12 +16,16 @@ data class Settings(
     val sharedFolder: String? = null,
     /** The most that Linux can store. Fixed once it is installed. */
     val diskGib: Int = 16,
+    /** The largest desktop that a browser's window gets. */
+    val maxWidth: Int = 1920,
+    val maxHeight: Int = 1200,
 ) {
     val vm get() = VmSettings(graphics, memoryMib, layout, diskGib)
 }
 
 class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) {
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val storedSize = sizeChoice(preferences.getInt("max width", 0), preferences.getInt("max height", 0))
     private val mutable = MutableStateFlow(
         Settings(
             GraphicsChoice.entries.find { it.name == preferences.getString("graphics", null) } ?: GraphicsChoice.AUTO,
@@ -29,6 +33,8 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
             preferences.getString("layout", null) ?: KeyCodes.defaultLayout(Locale.getDefault().country),
             preferences.getString("shared folder", null),
             preferences.getInt("disk", 0).takeIf { it in DISK_CHOICES } ?: 16,
+            storedSize.first,
+            storedSize.second,
         ),
     )
     val current: StateFlow<Settings> = mutable
@@ -43,6 +49,8 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
             putString("layout", new.layout)
             putString("shared folder", new.sharedFolder)
             putInt("disk", new.diskGib)
+            putInt("max width", new.maxWidth)
+            putInt("max height", new.maxHeight)
         }
     }
 
@@ -69,5 +77,12 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
     companion object {
         val MEMORY_CHOICES = listOf(2048, 3072, 4096, 6144)
         val DISK_CHOICES = listOf(8, 16, 32, 64)
+
+        /** Width and height only go together. */
+        val SIZE_CHOICES = listOf(1920 to 1200, 2560 to 1440, 3840 to 2160)
+
+        /** What was stored, or the default if it is none of the choices. */
+        fun sizeChoice(width: Int, height: Int): Pair<Int, Int> =
+            (width to height).takeIf { it in SIZE_CHOICES } ?: SIZE_CHOICES.first()
     }
 }

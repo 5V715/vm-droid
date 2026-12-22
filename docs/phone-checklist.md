@@ -20,4 +20,7 @@ Things only a real phone can show; CI cannot check them.
 - [ ] During heavy motion (a full-screen video at 1920x1080) on good Wi-Fi the bitrate rises clearly above 2.5 Mbit/s, up to 20.
 - [ ] After typing one letter on a still desktop, that letter appears, at the latest a second or two later.
 - [ ] `adb logcat -s VmDroid` shows the hardware encoder's name ("Video encoder: ...").
+- [ ] The pointer in Linux is exactly under the browser's pointer, in the corners too, and clicks, the wheel and the keyboard work.
+- [ ] Closing the browser's tab with a key or a mouse button held down does not leave it held in Linux.
+- [ ] Dragging the browser window's edge for a few seconds ends with a desktop of the window's final size.
 - [ ] Reloading the page ten times leaves one stream and does not make the app's memory grow.
