@@ -154,7 +154,8 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - **Certificate:** self-signed, made at first start (ECDSA P-256, ten years, no address names, so a
   changed address needs no new certificate). The browser warns once per computer and address. The app shows the certificate's SHA-256
   fingerprint so it can be compared. A publicly trusted certificate comes with the relay milestone.
-- The app's main screen while running: the address (`https://<ip>:8443`), the current one-time code,
+- The app's main screen while running: each address (`https://<ip>:8443`) with its kind (Wi-Fi, Hotspot,
+  USB and so on, from the interface's name), the current one-time code,
   who is connected (browser and address), Disconnect, Stop.
 - The server is also announced by mDNS as the `_https._tcp` service "vm-droid", for discovery only:
   Android gives an app no way to choose a host name, so the address to type is the IP shown on the
@@ -166,7 +167,8 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - **Session:** a successful login sets a random 256-bit token as a `Secure`, `HttpOnly`,
   `SameSite=Strict` session cookie. One session at a time: a new login ends the previous one. A
   session ends with Log out in the page, Disconnect or Stop on the phone, or after 30 minutes without
-  a connection. Nothing else is stored in the browser.
+  a connection. Nothing else is stored in the browser, except whether "Smooth playback" is on, in
+  `sessionStorage`, which ends with the tab.
 - **Endpoints:** `GET /` (page and assets, no secrets in them), `POST /login`, `POST /logout`, and a
   WebSocket `/signal` that needs the session and carries the WebRTC offer, answer and ICE candidates.
   Everything else is 404. Strict CSP, no third-party resources.
@@ -205,6 +207,25 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   voices are off. Browsers get stereo only if the offer says `stereo=1`, so the page adds it. Picture and
   sound are separate streams, because a browser holds the picture back to match the sound of the same
   stream. The page plays the sound in its own audio element, which may need a first click.
+- **Latency:** the page asks the browser to hold the picture back by 0 ms and the sound by 40 ms
+  (`jitterBufferTarget`, and Chromium's older `playoutDelayHint`). These are hints; the statistics show
+  the browser's real buffer. "Smooth playback" in the toolbar gives the picture's buffer back to the
+  browser, for bad networks, until the tab is closed. While connected, the phone sends 38 PHONE_STATS on
+  `control` once a second: `u16 BE` encode time in tenths of a ms (0 if unknown), `u16 BE` frames encoded
+  per second, `u32 BE` kbit/s, `u8` limitation (0 none, 1 cpu, 2 bandwidth, 3 other). The page checks length
+  and ranges. The open toolbar shows each stage and an estimate of the delay from phone to screen: encode +
+  half the round trip + browser buffer + decode + half a frame time. The estimate leaves out what
+  happens before the encoder (Linux drawing, the copy of the picture), the pacing of packets on the phone,
+  the computer's display, and the way of the input. On a still desktop, which sends about one frame a
+  second, half a frame time dominates it, so read it while something moves.
+- **Encoder settings:** checked in the bytecode of `HardwareVideoEncoder` in
+  `io.github.webrtc-sdk:android:150.7871.10`. It sets the bitrate, constant bitrate mode, colour format, frame
+  rate, a key frame every 3600 s (others on request), for High profile also profile High and level 3, and
+  the encoding statistics level where supported. It does not set `latency`, `low-latency`, `priority`,
+  `operating-rate` or `max-bframes`, and takes no further keys from the app: neither
+  `HardwareVideoEncoderFactory` nor `VideoEncoder.Settings` has a place for them. So nothing was changed. The native library knows a
+  field trial `WebRTC-ForceSendPlayoutDelay`, not an encoder setting, which was not tried because what it
+  does cannot be shown from the bytecode.
 - **ICE:** host candidates only in milestone 1 (same network). No STUN or TURN servers are contacted.
   libwebrtc's network monitor is off: it knows only the networks that the phone itself uses, and makes
   libwebrtc ignore every other interface, such as USB tethering. The app's log names the interfaces and
@@ -227,7 +248,9 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   0..65535) next to glass-vm's relative one; the page sends positions scaled to the video. The
   browser's own cursor is hidden over the video and Linux draws its cursor in the picture. A toolbar
   switch turns on Pointer Lock with relative motion for programs that need it. Wheel events become
-  scroll events. Touch screens: one finger moves and taps, two fingers scroll, long press is a right
+  scroll events. Moves go out as they happen (`pointerrawupdate` where the browser has it, otherwise
+  `pointermove`), at most one every 4 ms; the newest position wins, relative motion adds up, and a button,
+  key or wheel step takes a waiting move along. Touch screens: one finger moves and taps, two fingers scroll, long press is a right
   click; a toolbar button opens the device's soft keyboard and sends TEXT.
 - **Clipboard:** text, with glass-vm's messages. Where the browser allows the asynchronous clipboard
   API, copy in Linux arrives in the computer's clipboard and the computer's clipboard is sent on
@@ -238,8 +261,8 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   copied inside Linux. To paste that, use Linux's own paste, such as the application's menu (the
   middle mouse button pastes what is selected).
 - **Page layout:** the video fills the window. A small handle at the top edge opens the toolbar:
-  full screen, pointer mode, special keys, soft keyboard, clipboard, statistics (resolution, fps,
-  bitrate, round-trip time), Log out.
+  full screen, pointer mode, special keys, soft keyboard, clipboard, smooth playback, statistics
+  (resolution, fps, dropped frames, bitrate, the delay of each stage), Log out.
 
 ### Security summary
 
@@ -255,13 +278,14 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 
 - Linux itself as in glass-vm ("GPU for apps": programs on the GPU, the desktop drawn by the CPU).
 - 1080p at up to 60 fps. Added delay from encoding, Wi-Fi and decoding: roughly 30 to 70 ms on a good
-  5 GHz network. Fine for desktop work, noticeable in fast games.
+  5 GHz network, estimated before the browser's buffer was turned down; not measured since. Fine for desktop
+  work, noticeable in fast games. The sound may be up to about 50 ms behind the picture.
 - Text slightly softer than glass-vm's direct picture, most visible on coloured text, because browsers
   decode H.264 with halved colour resolution.
 - Disk encryption uses the CPU's AES instructions and should not be the bottleneck.
 - Battery and heat: VM, encoder and Wi-Fi together are a heavy load. Unknown until measured.
 
-The app's statistics line and the Log give the real numbers.
+The toolbar's statistics give the delay of each stage; the app's statistics line and the Log give the rest.
 
 ## Testing
 

@@ -25,7 +25,7 @@ browser on the same Wi-Fi.
 12. [ ] Open the address on the computer. The browser warns about the certificate. "Details" in the app shows the same
         SHA-256 fingerprint as the browser. Accept it; the page asks for the code.
 13. [ ] Type the code. The Linux desktop fills the window; mouse and keyboard work. The app shows "Connected:" with the browser
-        (such as "Firefox on Linux"), its address, and the size, frame rate and bitrate. The notification names the browser too.
+        (such as "Firefox on Linux"), its address, and the size, frame rate, bitrate and encode time. The notification names the browser too.
 14. [ ] Paste in Linux: the recovery key copied in step 9 must not appear.
 15. [ ] Turn the phone's screen off for ten minutes. The desktop goes on, without getting slow.
 16. [ ] Switch the phone to another Wi-Fi, or turn on its hotspot. The app shows the new address within a few seconds, and
@@ -112,3 +112,13 @@ browser on the same Wi-Fi.
 - [ ] Nothing of all this appears in the phone's own clipboard, and what is copied on the phone does not reach Linux.
 - [ ] A text of over 1 MB is not sent: the toolbar opens and says so, and Ctrl+V pastes nothing. In Chrome, copy in Linux while
       the browser is in the background, then copy something else on the computer: back on the page, the computer's newer text wins.
+- [ ] Latency: open the toolbar in the browser while something moves in Linux (a video, or drag a window) and note "Phone encode",
+      "Network round trip", "Browser buffer", "Decode" and the estimate, once over Wi-Fi and once over USB. On a still desktop the
+      estimate is far too high, because it counts half the time between two frames. The app's own statistics line shows the encode time too.
+- [ ] "Smooth playback" on: "Browser buffer" rises (or stays, on a very even network); off: it falls again. The switch survives a
+      reconnect and a reload, and is off in a new tab.
+- [ ] The pointer follows the mouse the same or better than before, also in fast circles, and clicks, double clicks and drags land where
+      the pointer is. The same with Lock pointer: a movement and its way back end in the same place.
+- [ ] Sound still plays, and is not noticeably out of sync with the picture (expect up to about 50 ms), also after ten minutes.
+- [ ] Each address in the app has the right label: Wi-Fi, USB, Hotspot. (A hotspot on a `wlan` interface says Wi-Fi.)
+- [ ] After a reconnect the statistics show no negative or absurd numbers.
