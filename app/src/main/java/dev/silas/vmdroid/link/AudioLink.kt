@@ -1,6 +1,5 @@
 package dev.silas.vmdroid.link
 
-import android.os.ParcelFileDescriptor
 import java.io.IOException
 import kotlin.concurrent.thread
 
@@ -8,7 +7,7 @@ import kotlin.concurrent.thread
 class AudioLink(
     /** Whether Linux is far enough to be asked. */
     private val ready: () -> Boolean,
-    private val connect: (Long) -> ParcelFileDescriptor,
+    private val connect: (Long) -> LinkStream,
     /** Gets each piece of sound, see [Protocol.AUDIO]. Empty means silence. */
     private val onPcm: (ByteArray) -> Unit,
     private val log: (String) -> Unit,
@@ -17,7 +16,7 @@ class AudioLink(
     private var closed = false
 
     @Volatile
-    private var current: VsockStream? = null
+    private var current: LinkStream? = null
 
     private val worker = thread(start = false, name = "audio-link", isDaemon = true) { run() }
 
@@ -35,7 +34,7 @@ class AudioLink(
         while (!closed) {
             try {
                 if (ready()) {
-                    VsockStream(connect(Protocol.AUDIO_PORT)).use { stream ->
+                    connect(Protocol.AUDIO_PORT).use { stream ->
                         current = stream
                         while (!closed) {
                             val message = Protocol.read(stream.input)

@@ -25,6 +25,7 @@ import dev.silas.vmdroid.link.CancellableInput
 import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
 import dev.silas.vmdroid.link.Protocol
+import dev.silas.vmdroid.link.VsockStream
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -97,6 +98,10 @@ class VmController(
 
     @Volatile
     private var link: ControlLink? = null
+
+    /** Gets what Linux plays, see [AudioLink], on the link's thread. It must not block. */
+    @Volatile
+    var onSound: (ByteArray) -> Unit = {}
 
     @Volatile
     private var stopRequested = false
@@ -188,8 +193,9 @@ class VmController(
             ::log,
         )
         var control: ControlLink? = null
-        // Nothing takes the sound yet, so the link is not started.
-        val audio = AudioLink({ guestInfo.get() != null && !rejected() }, running::connect, {}, ::log)
+        val audio = AudioLink(
+            { guestInfo.get() != null && !rejected() }, { VsockStream(running.connect(it)) }, { onSound(it) }, ::log,
+        )
         val files = FileLink({ guestInfo.get() != null && !rejected() }, running::connect, ::fileServer, ::log)
         val collectors = mutableListOf<CancellableInput>()
         try {
@@ -220,6 +226,7 @@ class VmController(
             link = control
             control.start()
             files.start()
+            audio.start()
             while (running.isRunning && !stopRequested && !rejected()) {
                 sequence.up(secondsUp())
                 Thread.sleep(POLL_MS)
