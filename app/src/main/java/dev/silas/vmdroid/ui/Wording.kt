@@ -41,7 +41,8 @@ object Wording {
     fun stats(stats: StreamStats): String {
         if (stats.width == 0 || stats.height == 0) return "Waiting for the first picture"
         val rate = if (stats.kbps < 1000) "${stats.kbps} kbit/s" else "%.1f Mbit/s".format(Locale.ROOT, stats.kbps / 1000.0)
-        return "${stats.width} × ${stats.height}, ${stats.fps} fps, $rate"
+        val encode = stats.encodeMs?.let { ", %.1f ms to encode".format(Locale.ROOT, it) }.orEmpty()
+        return "${stats.width} × ${stats.height}, ${stats.fps} fps, $rate$encode"
     }
 
     fun confirmsErase(typed: String) = typed.trim().equals("erase", ignoreCase = true)

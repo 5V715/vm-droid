@@ -78,6 +78,9 @@ object Protocol {
     const val GUEST_CLIPBOARD_PART = 35
     const val GUEST_CLIPBOARD_END = 36
 
+    /** Only from the app to the browser, once a second: how the encoder does, see stream/StreamStats.kt. */
+    const val PHONE_STATS = 38
+
     /** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
     const val CLIPBOARD_LIMIT = 1024 * 1024
     const val CLIPBOARD_PART_SIZE = 48 * 1024

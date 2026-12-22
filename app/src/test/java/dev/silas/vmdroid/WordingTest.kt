@@ -61,6 +61,7 @@ class WordingTest {
     fun statistics() {
         assertEquals("1920 × 1080, 60 fps, 5.3 Mbit/s", Wording.stats(StreamStats(1920, 1080, 60, 5_250)))
         assertEquals("1920 × 1080, 1 fps, 80 kbit/s", Wording.stats(StreamStats(1920, 1080, 1, 80)))
+        assertEquals("1920 × 1080, 60 fps, 5.3 Mbit/s, 8.3 ms to encode", Wording.stats(StreamStats(1920, 1080, 60, 5_250, 8.32f)))
         assertEquals("Waiting for the first picture", Wording.stats(StreamStats(0, 0, 0, 0)))
     }
 

@@ -105,7 +105,7 @@ internal class Connection(
         val video = transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
             ?: return onEnd(this, "The browser asked for no picture.")
         video.sender.setTrack(track, false)
-        video.sender.streams = listOf("vmdroid")
+        video.sender.streams = listOf(StreamIds.PICTURE)
         video.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
         transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }?.let(sound::attach)
         val parameters = video.sender.parameters
@@ -187,7 +187,10 @@ internal class Connection(
 
     private fun read(members: Map<String, Any?>, timestampUs: Double) {
         if (peer.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return
-        showStats(meter.update(members, timestampUs))
+        val stats = meter.update(members, timestampUs)
+        showStats(stats)
+        // One that does not fit is no loss: the next comes in a second.
+        deliver(PhoneStats.message(stats))
         (members["framesEncoded"] as? Number)?.let { watch.encoded(it.toLong()) }
     }
 
@@ -230,13 +233,18 @@ internal class Connection(
     private fun sendToBrowser(data: ByteArray) = onThread {
         // Linux decides how much it copies. A browser that does not take it loses texts, not the channel,
         // which libwebrtc would close when its own buffer is full.
-        val open = channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return@onThread
-        if (channelTakes(open.bufferedAmount(), data.size)) {
-            open.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
-        } else if (!dropLogged) {
+        if (!deliver(data) && !dropLogged) {
             dropLogged = true
             log("The browser takes Linux's clipboard too slowly, some of it was dropped")
         }
+    }
+
+    /** False if too much is waiting already. Without an open channel there is nobody to miss it. */
+    private fun deliver(data: ByteArray): Boolean {
+        val open = channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return true
+        if (!channelTakes(open.bufferedAmount(), data.size)) return false
+        open.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+        return true
     }
 
     /** Hands [event] over to the connection's thread, which drops it if the connection is closed by then. */

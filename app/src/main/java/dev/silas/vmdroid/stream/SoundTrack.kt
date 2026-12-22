@@ -25,8 +25,7 @@ internal class SoundTrack(
     fun attach(transceiver: RtpTransceiver) {
         val sender = transceiver.sender
         sender.setTrack(track, false)
-        // Not the picture's stream: a browser delays the picture to match the sound of the same stream.
-        sender.streams = listOf("vmdroid-sound")
+        sender.streams = listOf(StreamIds.SOUND)
         transceiver.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
         this.sender = sender
     }
