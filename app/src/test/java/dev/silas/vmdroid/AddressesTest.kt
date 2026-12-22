@@ -36,7 +36,7 @@ class AddressesTest {
             listOf(
                 "100.64.0.1", "172.31.255.1", "10.0.0.2",
                 "8.8.4.4", "172.32.0.1", "100.128.0.1",
-                "[2001:db8:0:0:0:0:0:7]", "[fd00:0:0:0:0:0:0:2]",
+                "[2001:db8::7]", "[fd00::2]",
             ),
             Addresses.usable(listOf(all)),
         )
@@ -46,9 +46,25 @@ class AddressesTest {
     fun theScopeOfAnIpv6AddressIsNotShown() {
         val scoped = java.net.Inet6Address.getByAddress(null, InetAddress.getByName("fd00::2").address, 3)
         assertEquals(
-            listOf("[fd00:0:0:0:0:0:0:2]"),
+            listOf("[fd00::2]"),
             Addresses.usable(listOf(Addresses.Interface("wlan0", isUp = true, isLoopback = false, listOf(scoped)))),
         )
+    }
+
+    @Test
+    fun ipv6IsShownAsRfc5952WritesIt() {
+        for ((full, short) in listOf(
+            "2001:0DB8:0000:0000:0000:0000:0000:0001" to "2001:db8::1",
+            // A single zero group stays.
+            "2001:db8:0:1:1:1:1:1" to "2001:db8:0:1:1:1:1:1",
+            // The longest run goes, and of equally long ones the first.
+            "2001:0:0:1:0:0:0:1" to "2001:0:0:1::1",
+            "2001:db8:0:0:1:0:0:1" to "2001:db8::1:0:0:1",
+            "fd00:1:0:0:0:0:0:0" to "fd00:1::",
+            "fd00:a:b:c:d:e:f:1234" to "fd00:a:b:c:d:e:f:1234",
+        )) {
+            assertEquals(listOf("[$short]"), Addresses.usable(listOf(network("wlan0", full))))
+        }
     }
 
     @Test

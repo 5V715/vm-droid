@@ -4,6 +4,7 @@ import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.math.BigInteger
@@ -24,41 +25,47 @@ import java.util.Date
  * changes, and the browser's warning is accepted once per origin whatever the certificate says.
  *
  * [fingerprint] is the SHA-256 of the certificate as `AB:CD:…`, for comparing with what the browser
- * shows before accepting it.
+ * shows before accepting it. [replaced] means that there was a certificate which could not be
+ * opened, so browsers that accepted it will warn again, with another fingerprint.
  */
 class Certificate private constructor(
     val keyStore: KeyStore,
     val fingerprint: String,
     internal val password: CharArray,
+    val replaced: Boolean,
 ) {
+
     companion object {
         internal const val ALIAS = "web"
         private const val TYPE = "PKCS12"
 
         /**
-         * The certificate in [file], made first if there is none. A file that cannot be opened with
-         * [password] is replaced: nothing but the browser's acceptance depends on the old key, and
-         * refusing would leave the phone without a server.
+         * The certificate in [file], made first if there is none. A file whose content is damaged
+         * or that [password] does not open is replaced: refusing would leave the phone without a
+         * server for good. A file that cannot be read is kept, and the [IOException] thrown: that
+         * may pass.
          */
         fun loadOrCreate(file: File, password: CharArray): Certificate {
             val own = password.copyOf()
-            return load(file, own) ?: create(file, own)
+            if (!file.exists()) return create(file, own, replaced = false)
+            // Read whole first, so that a failure to read is not taken for bad content.
+            val bytes = file.readBytes()
+            return open(bytes, own) ?: create(file, own, replaced = true)
         }
 
-        private fun load(file: File, password: CharArray): Certificate? {
-            if (!file.exists()) return null
-            return try {
-                val keyStore = KeyStore.getInstance(TYPE)
-                file.inputStream().use { keyStore.load(it, password) }
-                if (keyStore.getKey(ALIAS, password) == null) null else of(keyStore, password)
-            } catch (e: IOException) {
-                null
-            } catch (e: GeneralSecurityException) {
-                null
-            }
+        /** Null if [bytes] is not a key store with the certificate that [password] opens. */
+        private fun open(bytes: ByteArray, password: CharArray): Certificate? = try {
+            val keyStore = KeyStore.getInstance(TYPE)
+            keyStore.load(ByteArrayInputStream(bytes), password)
+            if (keyStore.getKey(ALIAS, password) == null) null else of(keyStore, password, replaced = false)
+        } catch (e: IOException) {
+            // What load throws for damaged content and for a wrong password.
+            null
+        } catch (e: GeneralSecurityException) {
+            null
         }
 
-        private fun create(file: File, password: CharArray): Certificate {
+        private fun create(file: File, password: CharArray, replaced: Boolean): Certificate {
             val random = SecureRandom()
             val keys = KeyPairGenerator.getInstance("EC")
                 .apply { initialize(ECGenParameterSpec("secp256r1"), random) }
@@ -87,12 +94,12 @@ class Certificate private constructor(
                 it.fd.sync()
             }
             Files.move(partial.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
-            return of(keyStore, password)
+            return of(keyStore, password, replaced)
         }
 
-        private fun of(keyStore: KeyStore, password: CharArray): Certificate {
+        private fun of(keyStore: KeyStore, password: CharArray, replaced: Boolean): Certificate {
             val digest = MessageDigest.getInstance("SHA-256").digest(keyStore.getCertificate(ALIAS).encoded)
-            return Certificate(keyStore, digest.joinToString(":") { "%02X".format(it) }, password)
+            return Certificate(keyStore, digest.joinToString(":") { "%02X".format(it) }, password, replaced)
         }
     }
 }

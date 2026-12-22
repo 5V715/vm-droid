@@ -51,8 +51,26 @@ object Addresses {
         return bytes[0] == 100.toByte() && bytes[1].toInt() and 0xC0 == 0x40
     }
 
-    private fun host(address: InetAddress): String {
-        val text = address.hostAddress!!
-        return if (address is Inet6Address) "[${text.substringBefore('%')}]" else text
+    private fun host(address: InetAddress): String =
+        if (address is Inet6Address) "[${compressed(address)}]" else address.hostAddress!!
+
+    /** As RFC 5952 writes it, which Java does not: the longest run of zero groups becomes `::`. */
+    private fun compressed(address: Inet6Address): String {
+        val bytes = address.address
+        val groups = List(8) { (bytes[2 * it].toInt() and 0xff shl 8) or (bytes[2 * it + 1].toInt() and 0xff) }
+        var start = 0
+        var length = 0
+        var run = 0
+        groups.forEachIndexed { index, group ->
+            run = if (group == 0) run + 1 else 0
+            if (run > length) {
+                length = run
+                start = index - run + 1
+            }
+        }
+        fun join(part: List<Int>) = part.joinToString(":") { it.toString(16) }
+        // A single zero group is written out.
+        if (length < 2) return join(groups)
+        return join(groups.take(start)) + "::" + join(groups.drop(start + length))
     }
 }

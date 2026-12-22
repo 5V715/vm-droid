@@ -24,8 +24,11 @@ class Announcer(context: Context, private val log: (String) -> Unit) {
         val registration = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) = log("Announced as ${info.serviceName}")
 
-            override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) =
+            override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
+                // Forgotten, so that the next start tries again.
+                forget(this)
                 log("Could not announce the web server: error $errorCode")
+            }
 
             override fun onServiceUnregistered(info: NsdServiceInfo) = Unit
 
@@ -37,10 +40,15 @@ class Announcer(context: Context, private val log: (String) -> Unit) {
     }
 
     @Synchronized
+    private fun forget(registration: NsdManager.RegistrationListener) {
+        if (listener === registration) listener = null
+    }
+
+    @Synchronized
     fun stop() {
         val registration = listener ?: return
         listener = null
-        // Throws if the registration had failed.
+        // Throws if the registration failed and the callback has not run yet.
         try {
             manager.unregisterService(registration)
         } catch (e: IllegalArgumentException) {
