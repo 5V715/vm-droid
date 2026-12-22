@@ -113,7 +113,7 @@ class AddressesTest {
     fun theLogNamesEveryInterfaceThatMatters() {
         val scoped = java.net.Inet6Address.getByAddress(null, InetAddress.getByName("fe80::1").address, 3)
         assertEquals(
-            "Network interfaces: wlan0 (up, 192.168.1.5, [fe80::1]), ncm0 (up, 10.72.1.1), rmnet0 (down), usb0 (up)",
+            "Network interfaces: wlan0 (up, 192.168.1.5), ncm0 (up, 10.72.1.1), rmnet0 (down), usb0 (up)",
             Addresses.describe(
                 listOf(
                     network("lo", "127.0.0.1", loopback = true),
@@ -133,6 +133,17 @@ class AddressesTest {
             Addresses.describe(others.map { network(it, "100.64.0.9", "2001:db8::7") }),
         )
         assertEquals("Network interfaces: none", Addresses.describe(emptyList()))
+    }
+
+    /** A link-local address can spell out the hardware address. */
+    @Test
+    fun theLogLeavesOutLinkLocalIpv6() {
+        assertEquals(
+            "Network interfaces: wlan0 (up, [2001:db8::7]), usb0 (up)",
+            Addresses.describe(
+                listOf(network("wlan0", "fe80::211:22ff:fe33:4455", "2001:db8::7"), network("usb0", "fe80::1")),
+            ),
+        )
     }
 
     @Test

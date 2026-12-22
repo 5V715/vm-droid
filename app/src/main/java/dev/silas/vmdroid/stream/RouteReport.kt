@@ -8,6 +8,7 @@ package dev.silas.vmdroid.stream
 internal class RouteReport(private val now: () -> Long, private val hiding: (String) -> String?) {
     private val started = now()
     private var offered = 0
+    private var hadRoute = false
     private var wasConnected = false
     private var reported = false
 
@@ -21,16 +22,24 @@ internal class RouteReport(private val now: () -> Long, private val hiding: (Str
         return "Stream address offered: $address:${parts[5]} ${parts[2].lowercase()}"
     }
 
+    /** ICE found a pair of addresses that works. The connection over it may still fail, in DTLS for one. */
+    fun iceConnected() {
+        hadRoute = true
+    }
+
     fun connected() {
         wasConnected = true
     }
 
-    /** libwebrtc has tried every pair of addresses. */
+    /** libwebrtc has no pair of addresses left to try or keep. */
     fun failed(): String? {
         if (reported) return null
         reported = true
-        val reason = if (wasConnected) "the browser cannot be reached any more" else "no route between browser and phone"
-        return "Stream connection failed: $reason"
+        return when {
+            wasConnected -> "Stream connection failed: the browser cannot be reached any more"
+            hadRoute -> "Stream connection failed after the route was found"
+            else -> "Stream connection failed: no route between browser and phone"
+        }
     }
 
     /** The page gives up after 15 s, which is before libwebrtc does. One that is reloaded sooner is no failure. */

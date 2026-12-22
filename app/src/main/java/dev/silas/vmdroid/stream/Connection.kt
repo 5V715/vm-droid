@@ -156,7 +156,11 @@ internal class Connection(
     }
 
     private fun iceChanged(state: PeerConnection.IceConnectionState) {
-        if (state == PeerConnection.IceConnectionState.FAILED) route.failed()?.let(log)
+        when (state) {
+            PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> route.iceConnected()
+            PeerConnection.IceConnectionState.FAILED -> route.failed()?.let(log)
+            else -> Unit
+        }
     }
 
     /** Only while connected. */

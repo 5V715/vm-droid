@@ -65,4 +65,35 @@ class RouteReportTest {
         // Lost later: there was a route.
         assertEquals("Stream connection failed: the browser cannot be reached any more", report.failed())
     }
+
+    /** DTLS can fail on a route that works. */
+    @Test
+    fun aConnectionThatFailsAfterIceConnectedDoesNotBlameTheRoute() {
+        report.iceConnected()
+        clock += 14_000
+        assertEquals("Stream connection failed after the route was found", report.closed())
+        assertNull(report.failed())
+    }
+
+    @Test
+    fun iceFailingBeforeTheConnectionCameUpDoesNotBlameTheRouteIfItHadOne() {
+        report.iceConnected()
+        assertEquals("Stream connection failed after the route was found", report.failed())
+    }
+
+    @Test
+    fun aReloadRightAfterIceConnectedIsNoFailure() {
+        report.iceConnected()
+        clock += 3_000
+        assertNull(report.closed())
+    }
+
+    @Test
+    fun aConnectionThatWasUpIsReportedAsLostEvenThoughIceConnected() {
+        report.iceConnected()
+        report.connected()
+        clock += 60_000
+        assertNull(report.closed())
+        assertEquals("Stream connection failed: the browser cannot be reached any more", report.failed())
+    }
 }

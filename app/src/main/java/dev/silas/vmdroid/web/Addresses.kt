@@ -35,12 +35,13 @@ object Addresses {
 
     /**
      * For the log: the interfaces that are up or have an address, without loopback. The log is made to be
-     * passed on, so only those of the local network come with their addresses.
+     * passed on, so only those of the local network come with their addresses, and none with a link-local
+     * IPv6 one, which can spell out the hardware address.
      */
     fun describe(interfaces: List<Interface>): String = interfaces
         .filter { !it.isLoopback && (it.isUp || it.addresses.isNotEmpty()) }
         .joinToString {
-            val addresses = if (it.isNamed(LOCAL)) it.addresses.map(::host) else emptyList()
+            val addresses = if (it.isNamed(LOCAL)) it.addresses.filterNot(::isLinkLocalIpv6).map(::host) else emptyList()
             "${it.name} (${(listOf(if (it.isUp) "up" else "down") + addresses).joinToString()})"
         }
         .ifEmpty { "none" }
@@ -65,12 +66,14 @@ object Addresses {
         null
     }
 
+    private fun isLinkLocalIpv6(address: InetAddress) = address is Inet6Address && address.isLinkLocalAddress
+
     private fun Interface.isNamed(prefixes: List<String>) = prefixes.any(name::startsWith)
 
     private fun hosts(interfaces: List<Interface>): List<String> = interfaces
         .flatMap { it.addresses }
         .filterNot { it.isLoopbackAddress || it.isAnyLocalAddress || it.isMulticastAddress }
-        .filterNot { it is Inet6Address && (it.isLinkLocalAddress || it.isSiteLocalAddress) }
+        .filterNot { isLinkLocalIpv6(it) || (it is Inet6Address && it.isSiteLocalAddress) }
         // Stable: within a group the interfaces' order stays.
         .sortedBy(::group)
         .map(::host)
