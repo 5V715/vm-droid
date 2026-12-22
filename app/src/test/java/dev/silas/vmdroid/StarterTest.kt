@@ -2,6 +2,7 @@ package dev.silas.vmdroid
 
 import dev.silas.vmdroid.keys.DiskKeys
 import dev.silas.vmdroid.keys.NotConfirmed
+import dev.silas.vmdroid.link.DiskLink
 import dev.silas.vmdroid.vm.DataDisk
 import dev.silas.vmdroid.vm.DiskOpen
 import dev.silas.vmdroid.vm.StartFlow
@@ -164,10 +165,48 @@ class StarterTest {
 
     @Test
     fun theRecoveryKeyCanBeAskedForAfterAFailedStart() {
-        starter.askForRecoveryKey("why")
-        assertEquals("why", (starter.step.value as StartStep.NeedRecoveryKey).reason)
+        starter.askForRecoveryKey(DiskLink.WRONG_KEY)
+        val refused = starter.step.value as StartStep.NeedRecoveryKey
+        assertEquals(DiskLink.WRONG_KEY, refused.reason)
+        assertFalse("the disk refused the stored key", refused.tryStoredKey)
         starter.leave()
         assertNull(starter.step.value)
+        starter.askForRecoveryKey(DiskLink.WRONG_RECOVERY_KEY)
+        assertTrue((starter.step.value as StartStep.NeedRecoveryKey).tryStoredKey)
+    }
+
+    @Test
+    fun aCancelledRecoveryKeepsWhatWasTyped() {
+        install()
+        keys.forget()
+        start()
+        val typed = "abcd efgh jkmn pqrs tuvw xyz2 3456 789a"
+        wrapper.failure = NotConfirmed()
+        runBlocking { starter.recover(typed) }
+        assertEquals("Not confirmed.", (starter.step.value as StartStep.NeedRecoveryKey).reason)
+        assertEquals(typed, starter.typed)
+        wrapper.failure = null
+        runBlocking { starter.recover(typed) }
+        assertTrue(given.single().open is DiskOpen.Recover)
+        assertEquals("not kept longer than needed", "", starter.typed)
+    }
+
+    @Test
+    fun leavingForgetsWhatWasTyped() {
+        install()
+        keys.forget()
+        start()
+        runBlocking { starter.recover("ABCD") }
+        assertEquals("ABCD", starter.typed)
+        starter.leave()
+        assertEquals("", starter.typed)
+    }
+
+    @Test
+    fun aStartThatNeverCameIsShown() {
+        starter.notStarted()
+        assertEquals("Linux did not start. Try again.", (starter.step.value as StartStep.Failed).message)
+        assertTrue(starter.idle)
     }
 }
 
@@ -180,9 +219,9 @@ class StartHandoverTest {
         assertNull(handover.take())
         val keys = keys()
         handover.offer(keys)
-        assertTrue(handover.waiting)
+        assertTrue(handover.waiting.value)
         assertSame(keys, handover.take())
-        assertFalse(handover.waiting)
+        assertFalse(handover.waiting.value)
         assertNull(handover.take())
         assertFalse("they belong to the one who took them", keys.cleared)
     }
@@ -199,5 +238,23 @@ class StartHandoverTest {
         handover.clear()
         assertTrue(second.cleared)
         assertNull(handover.take())
+    }
+
+    @Test
+    fun keysThatExpiredAreClearedAndFreeTheNextStart() {
+        val handover = StartHandover()
+        val old = keys()
+        val new = keys()
+        handover.offer(old)
+        assertTrue(handover.expire(old))
+        assertTrue(old.cleared)
+        assertFalse(handover.waiting.value)
+        assertFalse("already gone", handover.expire(old))
+        handover.offer(new)
+        assertFalse("not those of a later start", handover.expire(old))
+        assertTrue(handover.waiting.value)
+        assertSame(new, handover.take())
+        assertFalse("the VM uses them now", handover.expire(new))
+        assertFalse(new.cleared)
     }
 }

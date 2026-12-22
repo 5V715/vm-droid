@@ -16,7 +16,6 @@ import android.os.Looper
 import android.os.PowerManager
 import dev.silas.vmdroid.MainActivity
 import dev.silas.vmdroid.R
-import dev.silas.vmdroid.ui.Wording
 import dev.silas.vmdroid.vmDroid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -106,8 +105,9 @@ class VmService : Service() {
         val sessions = endpoint?.sessions ?: return
         watcher?.cancel()
         watcher = scope.launch {
-            sessions.current.collect {
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(Wording.notification(it)))
+            sessions.current.collect { session ->
+                val browser = session?.takeIf { it.connected }?.summary
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(browser))
             }
         }
     }

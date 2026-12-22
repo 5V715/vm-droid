@@ -34,14 +34,9 @@ object Wording {
 
     fun browser(session: SessionView?) = when {
         session == null -> "No browser is logged in."
-        session.connected -> "Connected: ${summary(session)}"
-        else -> "Logged in, not connected: ${summary(session)}"
+        session.connected -> "Connected: ${session.summary}"
+        else -> "Logged in, not connected: ${session.summary}"
     }
-
-    /** Null while no browser is connected. */
-    fun notification(session: SessionView?): String? = session?.takeIf { it.connected }?.let(::summary)
-
-    private fun summary(session: SessionView) = "${session.browser}, ${session.address}"
 
     fun stats(stats: StreamStats): String {
         if (stats.width == 0 || stats.height == 0) return "Waiting for the first picture"

@@ -197,6 +197,8 @@ class DataDiskTest {
         val problem = assertThrows(IOException::class.java) { disk.prepare(install, 8 * gib, 3 * gib) { 4 * gib - 1 } }
         assertEquals("Installing Linux needs 4.0 GiB of free space on the phone, and only 3.9 GiB are free.", problem.message)
         assertFalse(disk.file.exists())
+        assertEquals("the same can be asked before", problem.message, disk.spaceProblem(3 * gib, 4 * gib - 1))
+        assertEquals(null, disk.spaceProblem(3 * gib, 4 * gib))
         disk.prepare(install, 8 * gib, 3 * gib) { 4 * gib }
         assertEquals(8 * gib, disk.file.length())
     }

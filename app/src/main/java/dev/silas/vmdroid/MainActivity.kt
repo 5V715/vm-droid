@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.hardware.biometrics.BiometricManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -15,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
@@ -34,6 +37,9 @@ import java.security.SecureRandom
 
 enum class Page { HOME, SETTINGS, LOG }
 
+/** About something the person just did. */
+class Notice(val text: String, val isError: Boolean = true)
+
 /** What the screen shows besides the VM's own state and the start's. */
 class UiState {
     var checks by mutableStateOf<List<SetupCheck>>(emptyList())
@@ -42,18 +48,19 @@ class UiState {
     /** Whether a fingerprint can be used. */
     var fingerprint by mutableStateOf(true)
     var installed by mutableStateOf(false)
-    var notice by mutableStateOf<String?>(null)
+    var notice by mutableStateOf<Notice?>(null)
 }
 
 class MainActivity : FragmentActivity() {
     val ui = UiState()
     private val vm by lazy { vmDroid.vm }
+    private val main = Handler(Looper.getMainLooper())
 
-    val starter by lazy {
+    val starter: Starter by lazy {
         val app = vmDroid
         Starter(
-            StartFlow(app.diskKeys, app.dataDisk, { app.keyWrapper.canCreate }, SecureRandom()),
-            mayStart = { app.vm.state.value is VmState.Off && !app.handover.waiting && app.imports.state.value.bytes == null },
+            StartFlow(app.diskKeys, app.dataDisk, { app.keyWrapper.canCreate }, SecureRandom(), app::spaceProblem),
+            mayStart = { app.vm.state.value is VmState.Off && !app.handover.waiting.value && app.imports.state.value.bytes == null },
             hasImage = { app.image.isInstalled },
         ) { keys ->
             app.handover.offer(keys)
@@ -63,15 +70,17 @@ class MainActivity : FragmentActivity() {
                 app.handover.clear()
                 throw e
             }
+            // Also if this activity is gone by then: the keys must not stay in memory.
+            main.postDelayed({ if (app.handover.expire(keys)) starter.notStarted() }, HANDOVER_TIMEOUT_MS)
         }
     }
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         // The VM may have been started meanwhile.
-        if (uri != null && starter.idle) vmDroid.imports.start(uri)
+        if (uri != null && whenIdle("The image was not imported")) vmDroid.imports.start(uri)
     }
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null && starter.idle) share(uri)
+        if (uri != null && whenIdle("The folder was not changed")) share(uri)
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { startVm() }
 
@@ -85,7 +94,16 @@ class MainActivity : FragmentActivity() {
         vmDroid.activity = this
         setContent { VmDroidScreen(this) }
         // An install or a failed start changes what the screen may offer.
-        lifecycleScope.launch { vm.state.collect { refreshDisk() } }
+        lifecycleScope.launch {
+            var wasOff = true
+            vm.state.collect { state ->
+                val off = state is VmState.Off
+                // Why the VM ended is more important than what was said while it ran.
+                if (off && !wasOff) ui.notice = null
+                wasOff = off
+                refreshDisk()
+            }
+        }
     }
 
     override fun onResume() {
@@ -114,6 +132,13 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** Whether something may be changed that a start or the running VM uses. If not, says so. */
+    private fun whenIdle(otherwise: String): Boolean {
+        val idle = starter.idle
+        ui.notice = if (idle) null else Notice("$otherwise: Linux is starting or running, or an image is being imported.")
+        return idle
+    }
+
     private fun refreshDisk() {
         ui.installed = vmDroid.dataDisk.installed
     }
@@ -134,6 +159,7 @@ class MainActivity : FragmentActivity() {
     }
 
     fun recover(typed: String) {
+        ui.notice = null
         lifecycleScope.launch { starter.recover(typed) }
     }
 
@@ -145,7 +171,7 @@ class MainActivity : FragmentActivity() {
         try {
             contentResolver.takePersistableUriPermission(uri, FOLDER_ACCESS)
         } catch (_: SecurityException) {
-            ui.notice = "Android does not allow writing in this folder. Choose another one."
+            ui.notice = Notice("Android does not allow writing in this folder. Choose another one.")
             return
         }
         setSharedFolder(uri.toString())
@@ -157,7 +183,7 @@ class MainActivity : FragmentActivity() {
         vmDroid.settings.update { copy(sharedFolder = folder) }
         if (old == null || old == folder) return
         try {
-            contentResolver.releasePersistableUriPermission(Uri.parse(old), FOLDER_ACCESS)
+            contentResolver.releasePersistableUriPermission(old.toUri(), FOLDER_ACCESS)
         } catch (_: SecurityException) {
             // Android had taken it away already.
         }
@@ -175,20 +201,21 @@ class MainActivity : FragmentActivity() {
 
     /** Erases everything in Linux. The next start installs it again, with new keys. */
     fun eraseLinux() {
-        if (!starter.idle) return
+        ui.page = Page.HOME
+        if (!whenIdle("Linux was not erased")) return
         ui.notice = try {
             vmDroid.dataDisk.erase()
             vmDroid.diskKeys.forget()
-            "Linux was erased. Start installs it again."
+            Notice("Linux was erased. Start installs it again.", isError = false)
         } catch (e: IOException) {
-            "Linux could not be erased: ${e.message}"
+            Notice("Linux could not be erased: ${e.message}")
         }
         starter.leave()
         refreshDisk()
-        ui.page = Page.HOME
     }
 
     private companion object {
+        const val HANDOVER_TIMEOUT_MS = 30_000L
         const val FOLDER_ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }

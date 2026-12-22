@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ internal fun ColumnScope.SaveRecoveryKey(key: String, onSaved: () -> Unit, onLea
                 "only this key opens it. Without it, everything in Linux would be lost.",
         )
         Text("Store it in a password manager or write it down. It is shown only this once.")
+        Text("If you saved a recovery key before, it no longer works. Save this one.", fontWeight = FontWeight.Medium)
         Text(
             // Two groups in each line.
             key.split('-').chunked(2).joinToString("\n") { it.joinToString(" - ") },
@@ -74,13 +76,22 @@ private fun copy(context: Context, key: String) {
 }
 
 @Composable
-internal fun ColumnScope.TypeRecoveryKey(reason: String, onEntered: (String) -> Unit, onLeave: () -> Unit) {
-    var typed by remember { mutableStateOf("") }
+internal fun ColumnScope.TypeRecoveryKey(
+    reason: String,
+    /** What was typed before the prompt was cancelled. */
+    before: String,
+    fingerprint: Boolean, onSetUpFingerprint: () -> Unit, onEntered: (String) -> Unit, onLeave: () -> Unit,
+) {
+    var typed by remember { mutableStateOf(before) }
     var malformed by remember { mutableStateOf(false) }
     BackHandler(onBack = onLeave)
     Page("Enter your recovery key") {
         ErrorText(reason)
         Text("Type the recovery key that you saved when Linux was installed. Nothing in Linux is lost.")
+        if (!fingerprint) {
+            Text("This opens Linux once. Set up a fingerprint first to avoid typing it again.")
+            OutlinedButton(onSetUpFingerprint) { Text("Set up fingerprint") }
+        }
         OutlinedTextField(
             typed,
             {

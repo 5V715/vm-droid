@@ -32,6 +32,7 @@ class StartFlowTest {
     private lateinit var keys: DiskKeys
     private lateinit var disk: DataDisk
     private lateinit var flow: StartFlow
+    private var spaceProblem: String? = null
     private val recovery = RecoveryKey.generate(SecureRandom())
 
     @Before
@@ -39,11 +40,11 @@ class StartFlowTest {
         keyFile = File(folder.newFolder("keys"), "disk.key")
         keys = DiskKeys(wrapper, keyFile)
         disk = DataDisk(folder.newFolder("vm"))
-        flow = StartFlow(keys, disk, { wrapper.canCreate }, SecureRandom())
+        flow = StartFlow(keys, disk, { wrapper.canCreate }, SecureRandom()) { spaceProblem }
     }
 
     private fun begin() = runBlocking { flow.begin() }
-    private fun recover(typed: String) = runBlocking { flow.withRecoveryKey(typed) }
+    private fun recover(typed: String, tryStoredKey: Boolean = false) = runBlocking { flow.withRecoveryKey(typed, tryStoredKey) }
 
     /** Linux is installed and the phone holds the key, which is returned. */
     private fun installed(): ByteArray = runBlocking {
@@ -215,5 +216,62 @@ class StartFlowTest {
         keyFile.parentFile!!.writeText("")
         assertFailed(null, begin())
         assertFailed(null, recover(recovery))
+    }
+
+    @Test
+    fun aFullPhoneIsNoticedBeforeAnyKeyIsMade() {
+        spaceProblem = "Installing Linux needs more space."
+        assertFailed("Installing Linux needs more space.", begin())
+        assertEquals(0, wrapper.creations)
+        installed()
+        assertEquals("only an install needs it", StartStep.Starting, begin().first)
+    }
+
+    /** The sensor was away only for a moment: the stored key must survive. */
+    @Test
+    fun aFingerprintThatIsBackOpensTheStoredKey() {
+        val key = installed()
+        wrapper.canCreate = false
+        val asked = begin().first as StartStep.NeedRecoveryKey
+        assertTrue(asked.tryStoredKey)
+        wrapper.canCreate = true
+        val before = wrapper.creations
+        wrapper.failure = NotConfirmed()
+        val (step, none) = recover(recovery, asked.tryStoredKey)
+        assertNull(none)
+        assertEquals("Not confirmed.", (step as StartStep.NeedRecoveryKey).reason)
+        assertTrue(step.tryStoredKey)
+        wrapper.failure = null
+        assertArrayEquals(key, (recover(recovery, step.tryStoredKey).second!!.open as DiskOpen.Unlock).key)
+        assertEquals("the stored key was not replaced", before, wrapper.creations)
+    }
+
+    @Test
+    fun aStoredKeyThatIsReallyGoneIsReplaced() {
+        installed()
+        wrapper.creations++
+        assertEquals(64, (recover(recovery, tryStoredKey = true).second!!.open as DiskOpen.Recover).newKey!!.size)
+        // The key made there has replaced the stored one, so a second prompt for that would be in vain.
+        val prompts = wrapper.prompts
+        assertTrue(recover(recovery, tryStoredKey = true).second!!.open is DiskOpen.Recover)
+        assertEquals(prompts + 1, wrapper.prompts)
+    }
+
+    /** It opens for the fingerprint, but not the disk: trying it would lead back here for ever. */
+    @Test
+    fun aStoredKeyThatTheDiskRefusedIsNotTried() {
+        installed()
+        assertTrue(recover(recovery).second!!.open is DiskOpen.Recover)
+    }
+
+    @Test
+    fun aCancelledPromptAsksForTheRecoveryKeyAgain() {
+        installed()
+        keys.forget()
+        wrapper.failure = NotConfirmed()
+        val (step, start) = recover(recovery, tryStoredKey = true)
+        assertNull(start)
+        assertEquals("Not confirmed.", (step as StartStep.NeedRecoveryKey).reason)
+        assertFalse(step.tryStoredKey)
     }
 }

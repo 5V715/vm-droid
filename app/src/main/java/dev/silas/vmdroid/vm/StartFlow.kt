@@ -16,7 +16,9 @@ sealed interface StartStep {
     /** Shown once. The VM may start only after the person has saved [key]. */
     class ShowRecoveryKey(val key: String) : StartStep
     data object Starting : StartStep
-    class NeedRecoveryKey(val reason: String) : StartStep
+
+    /** With [tryStoredKey] the phone's own key may still be good, and goes first once it can be used. */
+    class NeedRecoveryKey(val reason: String, val tryStoredKey: Boolean = false) : StartStep
     class Failed(val message: String) : StartStep
 }
 
@@ -30,16 +32,21 @@ class StartFlow(
     /** Whether a fingerprint (a strong biometric) can be used now. */
     private val wrapperCanCreate: () -> Boolean,
     private val random: SecureRandom,
+    /** Why there is no room to install Linux, for the person, or null. */
+    private val spaceProblem: () -> String? = { null },
 ) {
     suspend fun begin(): Pair<StartStep, StartKeys?> = shown {
         when {
             !disk.installed && !wrapperCanCreate() -> StartStep.NeedFingerprintSetup to null
             !disk.installed -> {
+                // Before the person saves a recovery key that would then be worth nothing.
+                spaceProblem()?.let { return@shown StartStep.Failed(it) to null }
                 val recovery = RecoveryKey.generate(random)
                 StartStep.ShowRecoveryKey(recovery) to StartKeys(DiskOpen.Install(keys.createNew(), recovery))
             }
             // With a broken sensor the prompt could only fail, and never lead to the recovery key.
-            !wrapperCanCreate() -> StartStep.NeedRecoveryKey("The fingerprint cannot be used on this phone right now.") to null
+            !wrapperCanCreate() ->
+                StartStep.NeedRecoveryKey("The fingerprint cannot be used on this phone right now.", tryStoredKey = true) to null
             else -> try {
                 StartStep.Starting to StartKeys(DiskOpen.Unlock(keys.open()))
             } catch (_: KeyGone) {
@@ -48,19 +55,36 @@ class StartFlow(
         }
     }
 
-    /** Without a usable fingerprint the recovery key opens this one start, and nothing is stored. */
-    suspend fun withRecoveryKey(typed: String): Pair<StartStep, StartKeys?> = shown {
+    /**
+     * Without a usable fingerprint the recovery key opens this one start, and nothing is stored.
+     *
+     * A new key replaces the stored one for good, also if the start then fails. So with [tryStoredKey] the
+     * stored one is replaced only if it turns out to be gone.
+     */
+    suspend fun withRecoveryKey(typed: String, tryStoredKey: Boolean = false): Pair<StartStep, StartKeys?> = shown {
         val recovery = RecoveryKey.normalize(typed)
-            ?: return@shown StartStep.NeedRecoveryKey(RecoveryKey.MALFORMED) to null
-        val newKey = if (wrapperCanCreate()) keys.createNew() else null
-        StartStep.Starting to StartKeys(DiskOpen.Recover(recovery, newKey))
+            ?: return@shown StartStep.NeedRecoveryKey(RecoveryKey.MALFORMED, tryStoredKey) to null
+        if (!wrapperCanCreate()) return@shown StartStep.Starting to StartKeys(DiskOpen.Recover(recovery, null))
+        var tryStored = tryStoredKey && keys.mayOpen
+        try {
+            if (tryStored) {
+                try {
+                    return@shown StartStep.Starting to StartKeys(DiskOpen.Unlock(keys.open()))
+                } catch (_: KeyGone) {
+                    tryStored = false
+                }
+            }
+            StartStep.Starting to StartKeys(DiskOpen.Recover(recovery, keys.createNew()))
+        } catch (_: NotConfirmed) {
+            StartStep.NeedRecoveryKey(NOT_CONFIRMED, tryStored) to null
+        }
     }
 
     /** Turns what the key store throws into a step to show. */
     private inline fun shown(step: () -> Pair<StartStep, StartKeys?>): Pair<StartStep, StartKeys?> = try {
         step()
     } catch (_: NotConfirmed) {
-        StartStep.Failed("Not confirmed.") to null
+        StartStep.Failed(NOT_CONFIRMED) to null
     } catch (_: KeyStoreFailed) {
         StartStep.Failed(KEY_STORE_FAILED) to null
     } catch (_: KeyGone) {
@@ -71,6 +95,7 @@ class StartFlow(
     }
 
     private companion object {
+        const val NOT_CONFIRMED = "Not confirmed."
         const val KEY_STORE_FAILED = "The phone's key storage failed. Try again, or restart the phone."
     }
 }

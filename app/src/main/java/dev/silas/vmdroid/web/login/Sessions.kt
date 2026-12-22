@@ -11,7 +11,10 @@ import java.util.HexFormat
  * The logged-in browser, as the phone shows it. Deliberately not a data class: a new login from the
  * same browser and address must differ from the old one, or the flow would not report it.
  */
-class SessionView(val browser: String, val address: String, val connected: Boolean)
+class SessionView(val browser: String, val address: String, val connected: Boolean) {
+    /** For the person. */
+    val summary get() = "$browser, $address"
+}
 
 /**
  * The one session there can be. It ends with a new login, with [end], or after 30 minutes without a

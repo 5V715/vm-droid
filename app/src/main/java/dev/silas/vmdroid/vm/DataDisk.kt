@@ -39,16 +39,17 @@ class DataDisk(private val directory: File) {
         }
         if (installed) throw IOException("Linux is installed already. Nothing was changed.")
         erase()
-        val needed = imageBytes + GIB
-        val free = freeBytes()
-        if (free < needed) {
-            // Rounded apart, so that the two never look the same.
-            throw IOException(
-                "Installing Linux needs ${decimal((needed * 10 + GIB - 1) / GIB)} GiB of free space on the phone, " +
-                    "and only ${decimal(free * 10 / GIB)} GiB are free.",
-            )
-        }
+        spaceProblem(imageBytes, freeBytes())?.let { throw IOException(it) }
         create(sizeBytes)
+    }
+
+    /** Why an install cannot fit, for the person, or null. */
+    fun spaceProblem(imageBytes: Long, freeBytes: Long): String? {
+        val needed = imageBytes + GIB
+        if (freeBytes >= needed) return null
+        // Rounded apart, so that the two never look the same.
+        return "Installing Linux needs ${decimal((needed * 10 + GIB - 1) / GIB)} GiB of free space on the phone, " +
+            "and only ${decimal(freeBytes * 10 / GIB)} GiB are free."
     }
 
     /** Synced, because the disk could be taken for a new one without it. */

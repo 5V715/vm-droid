@@ -2,6 +2,9 @@ package dev.silas.vmdroid
 
 import android.app.Application
 import android.content.Context
+import android.os.StatFs
+import android.system.ErrnoException
+import android.system.Os
 import androidx.fragment.app.FragmentActivity
 import dev.silas.vmdroid.avf.Avf
 import dev.silas.vmdroid.keys.BiometricGate
@@ -31,6 +34,16 @@ class VmDroidApp : Application() {
     val keyWrapper by lazy { KeystoreWrapper(this, BiometricGate { activity }) }
     val diskKeys by lazy { DiskKeys(keyWrapper, File(filesDir, "disk.key")) }
     val handover = StartHandover()
+
+    /** Why Linux cannot be installed now, or null. What an unfinished install left gives its space back. */
+    fun spaceProblem(): String? {
+        val leftover = try {
+            Os.stat(dataDisk.file.path).st_blocks * 512
+        } catch (_: ErrnoException) {
+            0
+        }
+        return dataDisk.spaceProblem(image.disk.length(), StatFs(dataDisk.file.parent).availableBytes + leftover)
+    }
 
     /** What browsers reach, while the VM runs. The service sets it. */
     val endpoint = MutableStateFlow<Endpoint?>(null)

@@ -1,6 +1,5 @@
 package dev.silas.vmdroid.ui
 
-import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import dev.silas.vmdroid.MainActivity
 import dev.silas.vmdroid.input.KeyCodes
 import dev.silas.vmdroid.vm.GraphicsChoice
@@ -53,7 +53,7 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         if (!off) Text("Shut Linux down to change the settings.")
-        activity.ui.notice?.let { ErrorText(it) }
+        activity.ui.notice?.let { NoticeText(it) }
         Choice("Graphics", GraphicsChoice.entries, settings.graphics, off, { it.label }, { it.detail }) { store.update { copy(graphics = it) } }
         if (broken.isNotEmpty()) {
             OutlinedButton(store::forgetBroken, enabled = off) { Text("Try failed GPU modes again") }
@@ -107,7 +107,7 @@ private fun SharedFolder(activity: MainActivity, folder: String?, off: Boolean) 
 
 /** Such as "Documents/Linux" out of "primary:Documents/Linux". */
 private fun folderName(folder: String) =
-    DocumentsContract.getTreeDocumentId(Uri.parse(folder)).let { it.substringAfter(':').ifEmpty { it } }
+    DocumentsContract.getTreeDocumentId(folder.toUri()).let { it.substringAfter(':').ifEmpty { it } }
 
 @Composable
 private fun Reinstall(activity: MainActivity, off: Boolean) {

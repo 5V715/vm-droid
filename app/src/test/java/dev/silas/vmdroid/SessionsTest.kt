@@ -1,5 +1,6 @@
 package dev.silas.vmdroid
 
+import dev.silas.vmdroid.web.login.SessionView
 import dev.silas.vmdroid.web.login.Sessions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -190,5 +191,10 @@ class SessionsTest {
         assertFalse(sessions.valid(token + "0"))
         assertFalse(sessions.valid((if (token[0] == '0') "1" else "0") + token.drop(1)))
         assertTrue(sessions.valid(token))
+    }
+
+    @Test
+    fun aSessionIsNamedByBrowserAndAddress() {
+        assertEquals("Firefox on Linux, 192.168.1.5", SessionView("Firefox on Linux", "192.168.1.5", connected = true).summary)
     }
 }

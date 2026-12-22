@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
@@ -23,13 +24,26 @@ object WebPassword {
 
     /** Always the same while the key exists. Throws an [IOException] if the Keystore fails. */
     fun get(): CharArray = try {
-        val mac = Mac.getInstance("HmacSHA256").apply { init(stored() ?: generate()) }.doFinal(LABEL)
-        HexFormat.of().formatHex(mac).toCharArray()
+        HexFormat.of().formatHex(derive(stored(), ::generate, ::mac)).toCharArray()
     } catch (e: GeneralSecurityException) {
         throw IOException("the phone's key storage failed", e)
     } catch (e: ProviderException) {
         throw IOException("the phone's key storage failed", e)
     }
+
+    /** A stored key that loads but cannot be used is replaced, once: it would fail on every start. */
+    internal fun derive(stored: SecretKey?, generate: () -> SecretKey, mac: (SecretKey) -> ByteArray): ByteArray {
+        if (stored != null) {
+            try {
+                return mac(stored)
+            } catch (_: InvalidKeyException) {
+                // Replaced below.
+            }
+        }
+        return mac(generate())
+    }
+
+    private fun mac(key: SecretKey) = Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(LABEL)
 
     /** An unreadable key counts as missing: the certificate is then replaced, instead of there never being a server again. */
     private fun stored(): SecretKey? = try {

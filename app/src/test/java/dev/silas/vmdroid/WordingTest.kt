@@ -55,9 +55,6 @@ class WordingTest {
         assertEquals("No browser is logged in.", Wording.browser(null))
         assertEquals("Connected: Firefox, 192.168.1.5", Wording.browser(SessionView("Firefox", "192.168.1.5", true)))
         assertEquals("Logged in, not connected: Firefox, 192.168.1.5", Wording.browser(SessionView("Firefox", "192.168.1.5", false)))
-        assertEquals("Firefox, 192.168.1.5", Wording.notification(SessionView("Firefox", "192.168.1.5", true)))
-        assertNull(Wording.notification(SessionView("Firefox", "192.168.1.5", false)))
-        assertNull(Wording.notification(null))
     }
 
     @Test

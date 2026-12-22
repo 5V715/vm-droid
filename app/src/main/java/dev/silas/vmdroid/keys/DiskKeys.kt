@@ -62,6 +62,12 @@ class DiskKeys(
     val hasKey: Boolean get() = file.exists()
 
     /**
+     * Whether [open] is worth trying. A pending key was wrapped by a new wrapping key, so a committed
+     * one beside it is lost.
+     */
+    val mayOpen: Boolean get() = hasKey && !pending.exists()
+
+    /**
      * Makes a new key and stores it as pending. This replaces the wrapping key, so a committed
      * key can no longer be opened: only for a first install, or when it was unusable already.
      *

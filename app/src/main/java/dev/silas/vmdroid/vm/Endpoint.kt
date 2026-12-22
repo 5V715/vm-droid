@@ -105,12 +105,19 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
             mutableView.update { it.copy(fingerprint = certificate.fingerprint) }
             announcer.start(PORT)
         } catch (e: Exception) {
-            // The VM goes on: it can still be shut down properly.
-            val problem = "The web server could not start: ${e.message ?: e.javaClass.simpleName}"
-            vm.log(problem)
-            // After a failed announcement the server is there all the same.
-            if (server == null) mutableView.update { it.copy(problem = problem) }
+            serverFailed(e.message ?: e.javaClass.simpleName)
+        } catch (e: LinkageError) {
+            // A library that needs something Android does not have.
+            serverFailed("${e.javaClass.simpleName}: ${e.message ?: e.cause}")
         }
+    }
+
+    /** The VM goes on: it can still be shut down properly. */
+    private fun serverFailed(reason: String) {
+        val problem = "The web server could not start: $reason"
+        vm.log(problem)
+        // After a failed announcement the server is there all the same.
+        if (server == null) mutableView.update { it.copy(problem = problem) }
     }
 
     private fun certificate(): Certificate {
@@ -146,7 +153,9 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
         guarded("Leaving the networks") { connectivity.unregisterNetworkCallback(networks) }
         scope.cancel()
         worker.execute {
-            guarded("Ending the stream", peer::close)
+            // An encoder that hangs must not keep the port, nor the next run waiting.
+            val ended = finishesWithin(PEER_TIMEOUT_MS, "stream-end") { guarded("Ending the stream", peer::close) }
+            if (!ended) vm.log("The stream did not end in time")
             guarded("Ending the web server") { server?.stop() }
             guarded("Ending the announcement", announcer::stop)
             server = null
@@ -158,11 +167,14 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
         action()
     } catch (e: Exception) {
         vm.log("$what failed: ${e.javaClass.simpleName}")
+    } catch (e: LinkageError) {
+        vm.log("$what failed: ${e.javaClass.simpleName}")
     }
 
     private companion object {
         const val PORT = 8443
         const val ADDRESS_SECONDS = 5
+        const val PEER_TIMEOUT_MS = 5_000L
 
         /** One for all runs, so that a new server never starts before the last one has freed the port. */
         val worker = Executors.newSingleThreadExecutor { Thread(it, "endpoint").apply { isDaemon = true } }

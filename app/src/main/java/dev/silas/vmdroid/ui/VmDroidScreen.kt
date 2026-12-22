@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import dev.silas.vmdroid.MainActivity
+import dev.silas.vmdroid.Notice
 import dev.silas.vmdroid.Page
 import dev.silas.vmdroid.vm.StartStep
 import dev.silas.vmdroid.vm.VmState
@@ -52,7 +53,10 @@ fun VmDroidScreen(activity: MainActivity) {
                 val page = activity.ui.page
                 when {
                     now is StartStep.ShowRecoveryKey -> SaveRecoveryKey(now.key, activity.starter::recoveryKeySaved, activity.starter::leave)
-                    now is StartStep.NeedRecoveryKey -> TypeRecoveryKey(now.reason, activity::recover, activity.starter::leave)
+                    now is StartStep.NeedRecoveryKey -> TypeRecoveryKey(
+                        now.reason, activity.starter.typed, activity.ui.fingerprint,
+                        activity::openFingerprintSettings, activity::recover, activity.starter::leave,
+                    )
                     page == Page.SETTINGS -> Subpage(activity, "Settings") { SettingsScreen(activity) }
                     page == Page.LOG -> Subpage(activity, "Log") { LogView(activity) }
                     else -> Home(activity, now)
@@ -97,7 +101,8 @@ private fun ColumnScope.Home(activity: MainActivity, step: StartStep?) {
 private fun StatusHeader(activity: MainActivity, state: VmState, step: StartStep?) {
     val ui = activity.ui
     val image by activity.vmDroid.imports.state.collectAsState()
-    val busy = step == StartStep.Starting
+    val handedOver by activity.vmDroid.handover.waiting.collectAsState()
+    val busy = step == StartStep.Starting || handedOver
     val ready = image.installed && image.bytes == null && ui.checks.isNotEmpty() && ui.checks.all { it.ok } &&
         (ui.fingerprint || ui.installed) && !busy
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -110,6 +115,7 @@ private fun StatusHeader(activity: MainActivity, state: VmState, step: StartStep
             }
         }
         if (state is VmState.Opening) state.progress?.let { LinearProgressIndicator({ it / 100f }, Modifier.fillMaxWidth()) }
+        ui.notice?.let { NoticeText(it) }
         if (state is VmState.Off) Problem(activity, state, step) else GraphicsLine(state)
     }
 }
@@ -130,10 +136,10 @@ private fun Problem(activity: MainActivity, state: VmState.Off, step: StartStep?
         StartStep.NeedImage -> "Import the Linux image first."
         StartStep.NeedFingerprintSetup -> "Set up a fingerprint first."
         StartStep.Starting -> null
-        else -> activity.ui.notice ?: state.problem
+        else -> state.problem.takeIf { activity.ui.notice == null }
     } ?: return
     ErrorText(message)
-    if (step != null || activity.ui.notice != null) return
+    if (step != null) return
     when (Wording.offerAfter(state.problem, activity.ui.installed)) {
         // The start itself replaces what the unfinished install left.
         Offer.INSTALL_AGAIN -> OutlinedButton(activity::startVm) { Text("Erase and install again") }
@@ -150,8 +156,8 @@ private fun GraphicsLine(state: VmState) {
         is VmState.Opening -> "Trying ${state.gpu.label} graphics" to false
         is VmState.Running -> {
             val guest = state.guest ?: return
-            if (guest.isOld) "The Linux image is older than the app. Please import the new one." to true
-            else if (guest.accelerated) "GPU: ${guest.renderer}" to false
+            if (guest.isOld) ErrorText("The Linux image is older than the app. Please import the new one.")
+            if (guest.accelerated) "GPU: ${guest.renderer}" to false
             else "No GPU acceleration: ${guest.renderer}" to true
         }
         else -> return
@@ -160,6 +166,10 @@ private fun GraphicsLine(state: VmState) {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
+
+@Composable
+internal fun NoticeText(notice: Notice) =
+    if (notice.isError) ErrorText(notice.text) else Text(notice.text, style = MaterialTheme.typography.bodyMedium)
 
 @Composable
 internal fun ErrorText(text: String) =
