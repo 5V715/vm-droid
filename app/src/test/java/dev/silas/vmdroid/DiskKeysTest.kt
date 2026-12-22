@@ -5,6 +5,7 @@ import dev.silas.vmdroid.keys.KeyGone
 import dev.silas.vmdroid.keys.KeyStoreFailed
 import dev.silas.vmdroid.keys.KeyWrapper
 import dev.silas.vmdroid.keys.NotConfirmed
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -22,6 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 
 /** Stands in for the Keystore: XOR with a mask that every [create] changes, or fails the way it is told to. */
 private class FakeWrapper : KeyWrapper {
@@ -75,7 +77,7 @@ class DiskKeysTest {
         keys = DiskKeys(wrapper, file)
     }
 
-    private fun committed(): ByteArray = runBlocking { keys.createNew() }.also { keys.commit() }
+    private fun committed(): ByteArray = runBlocking { keys.createNew().also { keys.commit() } }
 
     private fun open() = runBlocking { keys.open() }
 
@@ -92,7 +94,7 @@ class DiskKeysTest {
         val key = runBlocking { keys.createNew() }
         assertFalse(keys.hasKey)
         assertThrows(KeyGone::class.java) { open() }
-        keys.commit()
+        runBlocking { keys.commit() }
         assertTrue(keys.hasKey)
         assertArrayEquals(key, open())
     }
@@ -110,7 +112,7 @@ class DiskKeysTest {
         runBlocking { keys.createNew() }
         keys.forget()
         assertFalse(keys.hasKey)
-        assertThrows(IllegalStateException::class.java) { keys.commit() }
+        assertThrows(IllegalStateException::class.java) { runBlocking { keys.commit() } }
         assertEquals(emptyList<String>(), folder.root.list()!!.toList())
     }
 
@@ -170,6 +172,41 @@ class DiskKeysTest {
     }
 
     @Test
+    fun commitWaitsForARunningCreation() = runBlocking {
+        val keys = DiskKeys(wrapper, file, dispatcher = Dispatchers.Unconfined)
+        keys.createNew()
+        val answers = Channel<Unit>().also { wrapper.answers = it }
+        withTimeout(5_000) {
+            val creation = async(start = CoroutineStart.UNDISPATCHED) { keys.createNew() }
+            val commit = async(start = CoroutineStart.UNDISPATCHED) { keys.commit() }
+            assertFalse(commit.isCompleted)
+            answers.send(Unit)
+            val key = creation.await()
+            commit.await()
+            wrapper.answers = null
+            assertArrayEquals(key, keys.open())
+        }
+    }
+
+    @Test
+    fun commitWorksOnTheGivenDispatcher() {
+        var dispatched = 0
+        val counting = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                dispatched++
+                Dispatchers.IO.dispatch(context, block)
+            }
+        }
+        val keys = DiskKeys(wrapper, file, dispatcher = counting)
+        runBlocking {
+            keys.createNew()
+            dispatched = 0
+            keys.commit()
+        }
+        assertEquals(1, dispatched)
+    }
+
+    @Test
     fun keystoreFailureIsPassedOnAndKeepsTheKey() {
         committed()
         wrapper.failure = KeyStoreFailed(IllegalStateException())
@@ -182,7 +219,7 @@ class DiskKeysTest {
         runBlocking { keys.createNew() }
         wrapper.failure = NotConfirmed()
         assertThrows(NotConfirmed::class.java) { runBlocking { keys.createNew() } }
-        assertThrows(IllegalStateException::class.java) { keys.commit() }
+        assertThrows(IllegalStateException::class.java) { runBlocking { keys.commit() } }
         assertFalse(keys.hasKey)
     }
 

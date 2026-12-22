@@ -94,12 +94,14 @@ class DiskKeys(
         }
     }
 
-    /** Makes the pending key the stored one. */
-    fun commit() {
-        check(pending.exists()) { "No pending key" }
-        Files.move(pending.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
-        // The rename is only safe from a power loss once the directory is synced.
-        FileChannel.open(file.absoluteFile.parentFile!!.toPath(), StandardOpenOption.READ).use { it.force(true) }
+    /** Makes the pending key the stored one. Throws an [IOException] if that cannot be stored. */
+    suspend fun commit() = mutex.withLock {
+        withContext(dispatcher) {
+            check(pending.exists()) { "No pending key" }
+            Files.move(pending.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            // The rename is only safe from a power loss once the directory is synced.
+            FileChannel.open(file.absoluteFile.parentFile!!.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        }
     }
 
     /** Unwraps the committed key. Throws [KeyGone], [NotConfirmed] or [KeyStoreFailed]. */
