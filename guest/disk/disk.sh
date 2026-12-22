@@ -16,7 +16,7 @@
 # a file or an argument. What the phone is to know goes to standard output: "error: <reason>", and
 # lines with a percentage as progress. Everything else goes to the console through standard error.
 #
-# Runs with the initramfs's small set of programs: no cp, rm, grep, sed or tr.
+# Runs with the initramfs's small set of programs and what the hook adds: no cp, grep, sed or tr.
 # shellcheck disable=SC2015  # "a && b || fail" is meant that way: fail also when b fails.
 set -u
 
@@ -65,11 +65,30 @@ finish() {
     || fail "the data disk could not be written completely"
 }
 
-# The disk key's slot is empty when replacing the key was interrupted.
-has_disk_key() {
+# Sets `found` to blank or locked, or fails.
+look_at_disk() {
+  cryptsetup isLuks "$data"
+  case $? in
+    0) found=locked; return ;;
+    1) ;;
+    *) fail "the data disk cannot be read" ;;
+  esac
+  # No header that cryptsetup accepts is not enough to call a disk blank: a damaged one looks the
+  # same, and formatting it would end every hope of a repair. A new disk is all zeros. 16 MiB is
+  # what luksFormat reserves for both header copies and all key slots, so nothing of an earlier
+  # container is missed there.
+  cmp -s -n 16777216 "$data" /dev/zero
+  case $? in
+    0) found=blank ;;
+    1) fail "the disk's header is damaged" ;;
+    *) fail "the data disk cannot be read" ;;
+  esac
+}
+
+has_slot() {
   # The status of the pipe is that of the loop.
   cryptsetup luksDump "$data" | while read -r word rest; do
-    [ "$word $rest" = "0: luks2" ] && exit 9
+    [ "$word $rest" = "$1: luks2" ] && exit 9
   done
   [ $? = 9 ]
 }
@@ -81,6 +100,31 @@ open_slot() {
   [ $code = 0 ] && return
   [ $code = 2 ] && fail "wrong key"
   fail "the disk could not be opened (cryptsetup code $code)"
+}
+
+# Counts the paths in a list into `total`. All must be absolute, without "..", and two levels deep.
+check_list() {
+  total=0
+  while read -r path; do
+    case "$path" in
+      */../*|*/..|*/|*//*) return 1 ;;
+      /*/*) total=$((total + 1)) ;;
+      *) return 1 ;;
+    esac
+  done < "$1"
+}
+
+# Deletes what the installed version owned and the new one does not. Only listed paths, so nothing
+# that the person put next to them. A directory that still has something of the new version in it is
+# left alone: it may have the person's files too.
+remove_dropped() {
+  while read -r old; do
+    keep=
+    while read -r path; do
+      case "$path" in "$old"|"$old"/*) keep=1 ;; esac
+    done < "$work/system$owned"
+    [ -n "$keep" ] || rm -rf "$work/data$old" || fail "$old could not be removed"
+  done < "$work/data$owned"
 }
 
 # The disk key is random, so there is nothing to gain from a slow derivation.
@@ -97,18 +141,13 @@ state)
     [ $tries -gt 10 ] && fail "there is no data disk"
     sleep 1
   done
-  # A disk that cannot be read must not pass for a blank one.
-  dd if="$data" of=/dev/null bs=65536 count=64 2>/dev/null || fail "the data disk cannot be read"
-  cryptsetup isLuks "$data"
-  case $? in
-    0) echo locked ;;
-    1) echo blank ;;
-    *) fail "the data disk cannot be read" ;;
-  esac
+  look_at_disk
+  echo "$found"
   ;;
 
 format)
-  cryptsetup isLuks "$data" && fail "the disk is not blank"
+  look_at_disk
+  [ "$found" = blank ] || fail "the disk is not blank"
   # shellcheck disable=SC2086
   cryptsetup luksFormat --batch-mode --type luks2 --cipher aes-xts-plain64 --key-size 512 --use-random \
     --label "$name" --key-slot 0 $fast --key-file /proc/self/fd/3 "$data" || fail "the data disk could not be encrypted"
@@ -121,11 +160,17 @@ add-recovery)
   ;;
 
 open)
-  has_disk_key || fail "the disk key was removed, the recovery key is needed"
+  if ! has_slot 0; then
+    # Replacing the disk key was interrupted, or the very first format was.
+    has_slot 1 && fail "the disk key was removed, the recovery key is needed"
+    fail "the install did not finish"
+  fi
   open_slot 0
   ;;
 
 open-recovery)
+  # It is added before anything is copied.
+  has_slot 1 || fail "the install did not finish"
   open_slot 1
   ;;
 
@@ -142,25 +187,29 @@ install)
 
 boot)
   [ -n "$(blkid -p -o value -s TYPE "$mapped")" ] || fail "the install did not finish"
-  mount_data || fail "the file system on the data disk is damaged"
+  # Repairs what can be repaired without questions. 1 and 2 mean that it did; 2 also asks for a
+  # restart, but only because of a root file system in use, and this one is not mounted yet.
+  e2fsck -p "$mapped" >&2 < /dev/null
+  [ $? -lt 4 ] || fail "the Linux file system is damaged"
+  mount_data || fail "the Linux file system is damaged"
   [ -e "$work/data$version" ] || fail "the install did not finish"
   mount_system
   old="$(read_version "$work/data$version")"
   new="$(read_version "$work/system$version")"
   if [ "$new" -gt "$old" ]; then
     echo "vmdroid: updating from version $old to $new" >&2
-    total=0
-    while read -r path; do total=$((total + 1)); done < "$work/system$owned"
-    [ $total -gt 0 ] || fail "the system disk does not say what to update"
+    check_list "$work/system$owned" && [ $total -gt 0 ] || fail "the system disk's list is wrong"
+    paths=$total
+    # The person can change the installed list. A broken one must not keep them out of their Linux.
+    if [ -e "$work/data$owned" ] && check_list "$work/data$owned"; then
+      remove_dropped
+    else
+      echo "vmdroid: no usable list of the installed files, nothing is removed" >&2
+    fi
     done=0
     while read -r path; do
-      echo "$((done * 100 / total))%"
+      echo "$((done * 100 / paths))%"
       done=$((done + 1))
-      case "$path" in
-        /*/../*|*/..) fail "the system disk's list is wrong" ;;
-        /*) ;;
-        *) fail "the system disk's list is wrong" ;;
-      esac
       from="$work/system$path" to="$work/data$path"
       mkdir -p "${to%/*}"
       if [ -d "$from" ]; then
@@ -175,7 +224,7 @@ boot)
   ;;
 
 drop-key)
-  if has_disk_key; then
+  if has_slot 0; then
     cryptsetup luksKillSlot --batch-mode --key-file /proc/self/fd/3 "$data" 0 || fail "the old disk key could not be removed"
   fi
   ;;

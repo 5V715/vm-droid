@@ -110,8 +110,10 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   image. At every boot, after unlocking, the initramfs compares `/etc/glassvm/version` on the system
   disk with the installed one. If the system disk is newer, it copies the parts this project owns
   from the system disk into the encrypted root before switching to it: the kernel's module tree
-  (with the patched `virtio-gpu.ko`), `/usr/local`, `/etc/glassvm` and the other files of
-  `guest/overlay` (from a list written by `guest/build.sh`). Debian's own packages are left to apt.
+  (with the patched `virtio-gpu.ko`), `/usr/local/lib/glassvm`, `/etc/glassvm`, and the project's other
+  files one by one, from a list written by `guest/build.sh`. Paths in the installed list that the new
+  one no longer has are deleted. Everything else stays, also what the person put into `/usr/local`.
+  Debian's own packages are left to apt.
   "Reinstall" (erases Linux) stays as a separate, confirmed action in the settings. The QEMU tests
   cover an update from an older installed version.
 - **Disk key:** 64 random bytes made on the phone at first start. Stored only wrapped: AES-256-GCM

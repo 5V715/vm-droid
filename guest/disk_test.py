@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Tests the encrypted data disk in QEMU: install, unlock, recovery and update.
+"""Tests the encrypted data disk in QEMU: install, unlock, recovery, update and damaged disks.
 
 This program plays the phone. It hands over the keys on a serial port in place of vsock, and types
 commands into a terminal of the running desktop to look at Linux from the inside.
 """
+import hashlib
 import json
 import pathlib
 import shutil
@@ -20,11 +21,14 @@ sys.path.insert(0, str(here / "agent"))
 import fake_phone  # noqa: E402
 import glassvm_agent as agent  # noqa: E402
 import glassvm_files  # noqa: E402
-from fake_phone import DISK_FORMAT, DISK_KEY, DISK_PROGRESS, DISK_RECOVER, DISK_UNLOCK, RECOVERY_KEY, two_keys  # noqa: E402
+from fake_phone import DISK_FORMAT, DISK_KEY, DISK_PROGRESS, DISK_RECOVER, DISK_RESULT, DISK_UNLOCK, \
+    RECOVERY_KEY, two_keys  # noqa: E402
 
 OUT = here / "out"
 SYSTEM, NEWER, DATA, HALF = OUT / "rootfs.img", OUT / "rootfs-newer.img", OUT / "data-disk.img", OUT / "data-half.img"
 VERSION = int((here / "overlay/etc/glassvm/version").read_text())
+OWNED = "/usr/share/glassvm/owned-files"
+DROPPED = "/usr/local/bin/glassvm-gltest"  # a file of the project that the "newer" image has no more
 NEW_KEY = DISK_KEY[::-1]
 GIB = 1 << 30
 folder = tempfile.TemporaryDirectory()  # the socket, and what the guest sees as the phone's files
@@ -173,7 +177,8 @@ def install():
         assert root[:2] == ["/dev/mapper/vmdroid", "ext4"], root
         assert {"rw", "noatime", "discard"} <= set(root[2].split(",")), root
         # For the later boots: a file of the person, and changes that an update has to undo.
-        vm.run("echo mine > ~/kept; sudo touch /usr/local/stale; echo changed | sudo tee /etc/asound.conf; sync")
+        vm.run(f"echo mine > ~/kept; ls {DROPPED}; sudo touch /usr/local/lib/glassvm/stale; echo changed | sudo tee /etc/asound.conf")
+        vm.run("sudo mkdir /usr/local/lib/mine; echo mine | sudo tee /usr/local/bin/mine /usr/local/lib/mine/file; sync")
         vm.shutdown()
     used = DATA.stat().st_blocks * 512
     print(f"the data disk takes {used / GIB:.2f} GiB of {DATA.stat().st_size / GIB:.0f}")
@@ -216,31 +221,62 @@ def recover():
         vm.shutdown()
 
 
-def update():
-    """A newer system disk replaces what the project owns, and nothing else."""
+def debugfs(image, *commands):
+    result = subprocess.run([shutil.which("debugfs") or "/usr/sbin/debugfs", "-w", image], input="\n".join(commands) + "\n",
+                            text=True, check=True, capture_output=True)
+    print(result.stdout, result.stderr, flush=True)
+
+
+def newer_system():
+    """The system disk with a higher version, one file of the project more and one less."""
     subprocess.run(["cp", "--sparse=always", SYSTEM, NEWER], check=True)
-    version, marker = pathlib.Path(folder.name, "version"), pathlib.Path(folder.name, "marker")
+    version, marker, owned = (pathlib.Path(folder.name, name) for name in ("version", "marker", "owned"))
+    debugfs(NEWER, f"dump {OWNED} {owned}")
+    paths = owned.read_text().splitlines()
+    assert DROPPED in paths and "/usr/local" not in paths, paths
+    paths.remove(DROPPED)
+    owned.write_text("\n".join([*paths, "/usr/local/bin/marker"]) + "\n")
     version.write_text(f"{VERSION + 1}\n")
     marker.write_text("new\n")
-    edits = f"rm /etc/glassvm/version\nwrite {version} /etc/glassvm/version\nwrite {marker} /usr/local/marker\n"
-    subprocess.run([shutil.which("debugfs") or "/usr/sbin/debugfs", "-w", NEWER], input=edits, text=True, check=True)
+    debugfs(NEWER, "rm /etc/glassvm/version", f"write {version} /etc/glassvm/version", f"write {marker} /usr/local/bin/marker",
+            f"rm {OWNED}", f"write {owned} {OWNED}", f"rm {DROPPED}")
+
+
+def update():
+    """A newer system disk replaces what the project owns, and nothing else."""
+    newer_system()
     with Machine("5-update", system=NEWER) as vm:
         with fake_phone.DiskLink(STREAM) as link:
             assert link.state() == "locked"
             progress = accepted(link, DISK_UNLOCK, NEW_KEY)
         assert progress, "no progress was reported"
         assert vm.hello()["version"] == VERSION + 1
-        found = vm.run("cat /etc/glassvm/version /usr/local/marker ~/kept; ls /usr/local/stale; cat /etc/asound.conf").splitlines()
-        assert found[:3] == [str(VERSION + 1), "new", "mine"], found
-        assert "No such file" in found[3], "what is no longer in the image is still there"
-        assert "changed" not in found[4:], "a file of the project was not updated"
-        vm.shutdown()
+        found = vm.run("cat /etc/glassvm/version /usr/local/bin/marker").splitlines()
+        assert found == [str(VERSION + 1), "new"], found
+        found = vm.run("cat ~/kept /usr/local/bin/mine /usr/local/lib/mine/file").splitlines()
+        assert found == ["mine"] * 3, "the update touched the person's files"
+        found = vm.run(f"ls {DROPPED} /usr/local/lib/glassvm/stale").splitlines()
+        assert len(found) == 2 and all("No such file" in line for line in found), "what the image no longer has is still there"
+        found = vm.run("cat /etc/asound.conf").splitlines()
+        assert found == (here / "overlay/etc/asound.conf").read_text().splitlines(), "a file of the project was not updated"
+
+        # Last, the table with the root directory's entry is wiped, and the power goes.
+        table = r"dumpe2fs /dev/mapper/vmdroid 2>/dev/null | sed -n 's/.*Inode table at \([0-9]*\).*/\1/p' | head -1"
+        vm.run(f"sudo sync; sudo dd if=/dev/zero of=/dev/mapper/vmdroid bs=4096 count=1 conv=fsync seek=$(sudo {table})")
+
+
+def damaged_files():
+    with Machine("6-damaged-files") as vm, fake_phone.DiskLink(STREAM) as link:
+        assert link.state() == "locked"
+        for _ in range(2):
+            refused(link, DISK_UNLOCK, NEW_KEY, "the Linux file system is damaged")
+        vm.say("both refused")
 
 
 def interrupted():
     """The power goes in the middle of an install: the next start says so and does not boot it."""
     fake_phone.new_data_disk(HALF)
-    with Machine("6-interrupted", data=HALF) as vm:
+    with Machine("7-interrupted", data=HALF) as vm:
         with fake_phone.DiskLink(STREAM) as link:
             assert link.state() == "blank"
             agent.write_msg(link.sock, DISK_FORMAT, two_keys(DISK_KEY, RECOVERY_KEY))
@@ -250,10 +286,55 @@ def interrupted():
                 if payload[0] >= 20:
                     break
         vm.say(f"power off at {payload[0]} %")
-    with Machine("7-half-installed", data=HALF), fake_phone.DiskLink(STREAM) as link:
+    with Machine("8-half-installed", data=HALF), fake_phone.DiskLink(STREAM) as link:
         assert link.state() == "locked"
         for _ in range(2):
             refused(link, DISK_UNLOCK, DISK_KEY, "the install did not finish")
+
+
+HEADER = 16384  # each of the two copies: 4096 bytes with the checksum, then JSON
+
+
+def without_key_slots():
+    """The power goes inside the very first format: there is a header, but no key yet."""
+    with open(HALF, "r+b") as file:
+        for at in (0, HEADER):
+            file.seek(at)
+            header = bytearray(file.read(HEADER))
+            text = json.loads(header[4096:].split(b"\0")[0])
+            text["keyslots"] = {}
+            for digest in text["digests"].values():
+                digest["keyslots"] = []
+            header[4096:] = json.dumps(text).encode().ljust(HEADER - 4096, b"\0")
+            header[448:512] = bytes(64)  # the checksum is taken with zeros in its place
+            header[448:480] = hashlib.sha256(header).digest()
+            file.seek(at)
+            file.write(header)
+    with Machine("9-no-key-slots", data=HALF), fake_phone.DiskLink(STREAM) as link:
+        assert link.state() == "locked"
+        refused(link, DISK_UNLOCK, DISK_KEY, "the install did not finish")
+        refused(link, DISK_RECOVER, two_keys(RECOVERY_KEY, b""), "the install did not finish")
+
+
+def damaged_header():
+    """Both copies of the header are unreadable. That is not a blank disk, and nothing formats it."""
+    with open(HALF, "r+b") as file:
+        for at in (0, HEADER):
+            file.seek(at + 4096)
+            file.write(b"x" * 1000)
+        file.seek(0)
+        before = file.read(16 << 20)
+    with Machine("10-damaged-header", data=HALF) as vm, fake_phone.DiskLink(STREAM) as link:
+        kind, payload = agent.read_msg(link.sock)
+        assert (kind, payload) == (DISK_RESULT, b"the disk's header is damaged"), (kind, payload)
+        agent.write_msg(link.sock, DISK_FORMAT, two_keys(DISK_KEY, RECOVERY_KEY))
+        link.sock.settimeout(10)
+        try:
+            raise AssertionError(f"the guest answered {agent.read_msg(link.sock)}")
+        except TimeoutError:
+            vm.say("the format was ignored")
+    with open(HALF, "rb") as file:
+        assert file.read(16 << 20) == before, "the damaged disk was written to"
 
 
 try:
@@ -261,7 +342,10 @@ try:
     unlock()
     recover()
     update()
+    damaged_files()
     interrupted()
+    without_key_slots()
+    damaged_header()
     print("\nthe encrypted disk works")
 finally:
     for path in (DATA, HALF, NEWER):

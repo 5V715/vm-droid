@@ -13,7 +13,10 @@ copy_file script /usr/local/lib/glassvm/vmdroid-disk.sh /usr/lib/vmdroid/disk.sh
 copy_exec /usr/sbin/cryptsetup /sbin
 copy_exec /usr/bin/rsync /bin
 copy_exec /usr/sbin/mke2fs /sbin/mkfs.ext4
+copy_exec /usr/sbin/e2fsck /sbin
 copy_exec /usr/sbin/blkid /sbin
+copy_exec /usr/bin/cmp /bin
+copy_exec /usr/bin/rm /bin
 copy_file config /etc/mke2fs.conf || [ $? = 1 ]  # 1: another hook was faster
 # argon2 runs in threads, and glibc loads this library only when one ends.
 copy_libgcc
