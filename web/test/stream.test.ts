@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { openLink, parseSignal, preferH264, type LinkEvents } from "../src/stream";
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+class FakeSocket {
+  sent: Record<string, unknown>[] = [];
+  readyState = 0;
+  closed = false;
+  onopen?: () => void;
+  onclose?: () => void;
+  onmessage?: (event: { data: unknown }) => void;
+  send(text: string) { this.sent.push(JSON.parse(text)); }
+  close() { this.closed = true; }
+  open() { this.readyState = 1; this.onopen!(); }
+  receive(message: unknown) { this.onmessage!({ data: JSON.stringify(message) }); }
+}
+
+class FakeChannel {
+  readyState = "connecting";
+  binaryType = "blob";
+  sent: Uint8Array[] = [];
+  onopen?: () => void;
+  onclose?: () => void;
+  send(data: Uint8Array) { this.sent.push(data); }
+}
+
+class FakePeer {
+  calls: unknown[] = [];
+  channel = new FakeChannel();
+  connectionState = "new";
+  closed = false;
+  onicecandidate?: (event: { candidate: unknown }) => void;
+  onconnectionstatechange?: () => void;
+  ontrack?: (event: unknown) => void;
+  addTransceiver(kind: string, init: unknown) {
+    this.calls.push(["transceiver", kind, init]);
+    return { setCodecPreferences: (codecs: unknown) => this.calls.push(["codecs", codecs]) };
+  }
+  createDataChannel(label: string, init: unknown) {
+    this.calls.push(["channel", label, init]);
+    return this.channel;
+  }
+  async createOffer() { return { type: "offer", sdp: "the offer" }; }
+  async setLocalDescription(description: unknown) {
+    this.calls.push(["local", description]);
+    // A candidate before the offer went out: the phone would not know whom it is for.
+    this.onicecandidate!({ candidate: { candidate: "candidate:early", sdpMid: "0", sdpMLineIndex: 0 } });
+  }
+  async setRemoteDescription(description: unknown) { this.calls.push(["remote", description]); }
+  async addIceCandidate(candidate: unknown) { this.calls.push(["add", candidate]); }
+  close() { this.closed = true; }
+}
+
+const H264 = { mimeType: "video/H264", clockRate: 90000 };
+const VP8 = { mimeType: "video/VP8", clockRate: 90000 };
+
+function open() {
+  const socket = new FakeSocket();
+  const peer = new FakePeer();
+  const log: unknown[] = [];
+  const events: LinkEvents = {
+    channelOpen: () => log.push("channelOpen"),
+    video: () => log.push("video"),
+    error: (message) => log.push(["error", message]),
+    closed: (opened) => log.push(["closed", opened]),
+  };
+  const link = openLink(
+    { socket: () => socket as never, peer: () => peer as never, videoCodecs: () => [VP8, H264] as never },
+    events,
+  );
+  return { socket, peer, log, link };
+}
+
+test("the browser offers, then candidates follow and the answer is applied", async () => {
+  const { socket, peer } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(peer.calls).toEqual([
+    ["transceiver", "video", { direction: "recvonly" }],
+    ["codecs", [H264, VP8]],
+    ["transceiver", "audio", { direction: "recvonly" }],
+    ["channel", "control", { ordered: true }],
+    ["local", { type: "offer", sdp: "the offer" }],
+  ]);
+  expect(peer.channel.binaryType).toBe("arraybuffer");
+  expect(socket.sent).toEqual([
+    { type: "offer", sdp: "the offer" },
+    { type: "candidate", candidate: "candidate:early", sdpMid: "0", sdpMLineIndex: 0 },
+  ]);
+
+  peer.onicecandidate!({ candidate: { candidate: "", sdpMid: "0", sdpMLineIndex: 0 } });
+  peer.onicecandidate!({ candidate: null });
+  expect(socket.sent.length).toBe(2);
+
+  socket.receive({ type: "answer", sdp: "the answer" });
+  socket.receive({ type: "candidate", candidate: "candidate:phone", sdpMid: "0", sdpMLineIndex: 0 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(peer.calls.slice(5)).toEqual([
+    ["remote", { type: "answer", sdp: "the answer" }],
+    ["add", { candidate: "candidate:phone", sdpMid: "0", sdpMLineIndex: 0 }],
+  ]);
+});
+
+test("messages go out only while the channel is open", async () => {
+  const { socket, peer, log, link } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(link.send(new Uint8Array([1]))).toBe(false);
+  peer.channel.readyState = "open";
+  peer.channel.onopen!();
+  expect(log).toEqual(["channelOpen"]);
+  expect(link.send(new Uint8Array([2]))).toBe(true);
+  expect(peer.channel.sent).toEqual([new Uint8Array([2])]);
+});
+
+test("a socket that never opens is reported as such, once", () => {
+  const { socket, log } = open();
+  socket.onclose!();
+  socket.onclose!();
+  vi.advanceTimersByTime(60000);
+  expect(log).toEqual([["closed", false]]);
+});
+
+test("the phone's error wins over the channel closing a moment earlier", async () => {
+  const { socket, peer, log } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  peer.channel.onclose!();
+  socket.receive({ type: "error", message: "The connection failed." });
+  vi.advanceTimersByTime(60000);
+  expect(log).toEqual([["error", "The connection failed."]]);
+  expect(peer.closed && socket.closed).toBe(true);
+});
+
+test("a failed peer connection closes everything and is reported", async () => {
+  const { socket, peer, log } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  peer.connectionState = "failed";
+  peer.onconnectionstatechange!();
+  vi.advanceTimersByTime(500);
+  expect(log).toEqual([["closed", true]]);
+  expect(peer.closed && socket.closed).toBe(true);
+});
+
+test("a connection that never comes up is given up", async () => {
+  const { socket, log } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(log).toEqual([["closed", true]]);
+});
+
+test("after close nothing is reported any more", async () => {
+  const { socket, peer, log, link } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  link.close();
+  socket.onclose!();
+  vi.advanceTimersByTime(60000);
+  expect(log).toEqual([]);
+  expect(peer.closed && socket.closed).toBe(true);
+});
+
+test("only known signalling messages are taken", () => {
+  for (const text of ["", "x", "null", "1", '{"type":"answer"}', '{"type":"offer","sdp":"x"}',
+    '{"type":"candidate","candidate":1}']) {
+    expect(parseSignal(text)).toBeNull();
+  }
+  expect(parseSignal('{"type":"error","message":"m"}')).toEqual({ type: "error", message: "m" });
+});
+
+test("H.264 comes first and nothing is dropped", () => {
+  expect(preferH264([VP8, H264] as never)).toEqual([H264, VP8]);
+  expect(preferH264([VP8] as never)).toBeNull();
+});
