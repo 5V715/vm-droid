@@ -28,8 +28,9 @@ class DataDisk(private val directory: File) {
     }
 
     /**
-     * Makes sure that there is a disk to start with: creates it for an install, and otherwise only
-     * checks. Throws an [IOException] with a message for the person.
+     * Makes sure that there is a disk to start with: a new one for an install, and otherwise it only
+     * checks. What an unfinished install left is replaced: nothing of the person's is on it, and its
+     * size may not be the chosen one. Throws an [IOException] with a message for the person.
      */
     fun prepare(how: DiskOpen, sizeBytes: Long, imageBytes: Long, freeBytes: () -> Long) {
         if (how !is DiskOpen.Install) {
@@ -37,7 +38,7 @@ class DataDisk(private val directory: File) {
             return
         }
         if (installed) throw IOException("Linux is installed already. Nothing was changed.")
-        if (file.exists()) return
+        erase()
         val needed = imageBytes + GIB
         val free = freeBytes()
         if (free < needed) {

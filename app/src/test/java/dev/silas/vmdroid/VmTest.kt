@@ -3,6 +3,7 @@ package dev.silas.vmdroid
 import android.os.ParcelFileDescriptor
 import dev.silas.vmdroid.avf.GpuBackend
 import dev.silas.vmdroid.avf.VmSpec
+import dev.silas.vmdroid.link.GuestInfo
 import dev.silas.vmdroid.vm.DataDisk
 import dev.silas.vmdroid.vm.DiskOpen
 import dev.silas.vmdroid.vm.Fallback
@@ -69,6 +70,21 @@ class FallbackTest {
         val image = java.io.File("../guest/overlay/etc/glassvm/version").readText().trim().toInt()
         assertEquals(dev.silas.vmdroid.link.GuestInfo.NEEDED_VERSION, image)
         assertTrue(dev.silas.vmdroid.link.GuestInfo("", true, image - 1).isOld)
+    }
+
+    @Test
+    fun `reads which image the guest was started with, if it says so`() {
+        assertEquals(28, GuestInfo.imageVersion(28))
+        assertEquals(1, GuestInfo.imageVersion(1))
+        for (bad in listOf(null, 0, -1, 100_001, 28L shl 32, 28.0, "28", true)) assertNull("$bad", GuestInfo.imageVersion(bad))
+    }
+
+    @Test
+    fun `an image older than the installed system is noticed`() {
+        assertTrue(GuestInfo("", true, version = 29, image = 28).hasOlderImage)
+        assertFalse(GuestInfo("", true, version = 28, image = 28).hasOlderImage)
+        assertFalse(GuestInfo("", true, version = 28, image = 29).hasOlderImage)
+        assertFalse(GuestInfo("", true, version = 28).hasOlderImage)
     }
 
     @Test
@@ -169,9 +185,16 @@ class DataDiskTest {
         assertFalse(disk.file.exists())
         disk.prepare(install, 8 * gib, 3 * gib) { 4 * gib }
         assertEquals(8 * gib, disk.file.length())
-        // A disk that is there already is used as it is.
-        disk.prepare(install, 16 * gib, 3 * gib) { 0 }
-        assertEquals(8 * gib, disk.file.length())
+    }
+
+    @Test
+    fun `what a failed install left is replaced, with the size chosen now`() {
+        disk.create(8 * gib)
+        disk.file.outputStream().use { it.write(5) }
+        disk.prepare(install, 16 * gib, 3 * gib) { 4 * gib }
+        assertEquals(16 * gib, disk.file.length())
+        assertEquals(0, disk.file.inputStream().use { it.read() })
+        assertThrows(IOException::class.java) { disk.prepare(install, 32 * gib, 3 * gib) { 0 } }
     }
 
     @Test
@@ -188,6 +211,9 @@ class DataDiskTest {
         disk.markInstalled()
         assertThrows(IOException::class.java) { disk.prepare(install, 8 * gib, gib) { 100 * gib } }
         assertFalse(disk.file.exists())
+        disk.file.writeBytes(byteArrayOf(5))
+        assertThrows(IOException::class.java) { disk.prepare(install, 8 * gib, gib) { 100 * gib } }
+        assertArrayEquals(byteArrayOf(5), disk.file.readBytes())
     }
 }
 

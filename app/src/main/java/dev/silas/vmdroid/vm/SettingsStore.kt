@@ -46,16 +46,6 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
         }
     }
 
-    /** Returns whether Linux was already started from a newer image than [version]. */
-    fun isOlderImage(version: Int): Boolean {
-        val newest = preferences.getInt("image version", 0)
-        if (version > newest) preferences.edit { putInt("image version", version) }
-        return version < newest
-    }
-
-    /** For a new install, which starts from whatever image there is. */
-    fun forgetImageVersion() = preferences.edit { remove("image version") }
-
     /**
      * GPU modes that failed. Forgotten when Android changes, since an update may fix them; app updates
      * keep them, so a new build starts without trying them again. The settings can forget them too.

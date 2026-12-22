@@ -13,6 +13,12 @@ sealed interface DiskResult {
 
     /** [message] is for the person. */
     data class Failed(val message: String) : DiskResult
+
+    /**
+     * The VM ended, or is no longer wanted, before the guest gave an answer. After [keySent] the disk
+     * may have been changed; [working] means that an install or update had reported progress.
+     */
+    data class Ended(val keySent: Boolean, val working: Boolean) : DiskResult
 }
 
 /**
@@ -36,7 +42,7 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
             if (stream != null) talk(stream, how, installed, alive, onProgress)?.let { return it }
             Thread.sleep(RETRY_MS)
         }
-        return ENDED
+        return DiskResult.Ended(keySent = false, working = false)
     }
 
     /** Returns null if the guest hung up without a word, which is worth another try. */
@@ -44,6 +50,7 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
         stream: LinkStream, how: DiskOpen, installed: Boolean, alive: () -> Boolean, onProgress: (Int) -> Unit,
     ): DiskResult? = stream.use {
         val source = Source(stream.input)
+        val stage = Stage()
         // Reading blocks for minutes during an install, so another thread watches the VM.
         val watcher = thread(name = "disk-link-watcher", isDaemon = true) {
             try {
@@ -57,9 +64,9 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
             }
         }
         try {
-            converse(DataInputStream(source), stream, how, installed, onProgress)
+            converse(DataInputStream(source), stream, how, installed, stage, onProgress)
         } catch (e: IOException) {
-            if (!source.used && alive()) null else lost(e, alive)
+            if (!source.used && alive()) null else lost(e, stage, alive)
         } finally {
             watcher.interrupt()
             watcher.join()
@@ -67,24 +74,28 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
     }
 
     private fun converse(
-        input: DataInputStream, stream: LinkStream, how: DiskOpen, installed: Boolean, onProgress: (Int) -> Unit,
+        input: DataInputStream, stream: LinkStream, how: DiskOpen, installed: Boolean, stage: Stage,
+        onProgress: (Int) -> Unit,
     ): DiskResult {
         val first = Protocol.read(input, MESSAGE_LIMIT)
-        if (first.type == Protocol.DISK_RESULT && first.payload.isNotEmpty()) return refused(how, first)
+        if (first.type == Protocol.DISK_RESULT && first.payload.isNotEmpty()) return refused(how, installed, first)
         if (first.type != Protocol.DISK_STATE) return unexpected(first)
         val state = printable(first)
         log("the Linux disk is $state")
         mismatch(state, how, installed)?.let { return DiskResult.Failed(it) }
+        // Set first: also a key that was sent only in part counts.
+        stage.keySent = true
         send(stream, how)
         while (true) {
             val message = Protocol.read(input, MESSAGE_LIMIT)
             when (message.type) {
                 Protocol.DISK_PROGRESS -> {
                     val percent = message.payload.singleOrNull()?.toInt()?.takeIf { it in 0..100 } ?: return unexpected(message)
+                    stage.working = true
                     onProgress(percent)
                 }
                 Protocol.DISK_RESULT -> {
-                    if (message.payload.isNotEmpty()) return refused(how, message)
+                    if (message.payload.isNotEmpty()) return refused(how, installed, message)
                     log("the Linux disk is open")
                     return DiskResult.Opened
                 }
@@ -100,7 +111,11 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
             how is DiskOpen.Install -> null
             else -> "The Linux disk is empty. Linux has to be installed first."
         }
-        "locked" -> if (how is DiskOpen.Install) UNFINISHED else null
+        "locked" -> when {
+            how !is DiskOpen.Install -> null
+            installed -> "Linux is installed already. Nothing was changed."
+            else -> UNFINISHED
+        }
         else -> "The Linux image reported an unknown state of its disk. Nothing was changed."
     }
 
@@ -131,14 +146,15 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
         ByteBuffer.allocate(4 + first.size + second.size)
             .putShort(first.size.toShort()).put(first).putShort(second.size.toShort()).put(second).array()
 
-    private fun refused(how: DiskOpen, message: Protocol.Message): DiskResult {
+    private fun refused(how: DiskOpen, installed: Boolean, message: Protocol.Message): DiskResult {
         val text = printable(message)
         log("the Linux disk stays closed: $text")
         return DiskResult.Failed(
             when (text) {
                 "wrong key" -> if (how is DiskOpen.Recover) WRONG_RECOVERY_KEY else WRONG_KEY
                 "the disk key was removed, the recovery key is needed" -> WRONG_KEY
-                "the install did not finish" -> UNFINISHED
+                // The guest also says so when the file system or its version file is gone.
+                "the install did not finish" -> if (installed) DAMAGED else UNFINISHED
                 else -> text
             },
         )
@@ -148,15 +164,21 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
         DiskResult.Failed("The Linux image sent an unexpected message (${message.type}) instead of opening its disk.")
 
     /** When the VM ends, the stream may break a moment before that is known. */
-    private fun lost(problem: IOException, alive: () -> Boolean): DiskResult {
+    private fun lost(problem: IOException, stage: Stage, alive: () -> Boolean): DiskResult {
         val deadline = System.nanoTime() + END_NOTICED_NS
         while (alive() && System.nanoTime() < deadline) Thread.sleep(WATCH_MS)
-        if (!alive()) return ENDED
+        if (!alive()) return DiskResult.Ended(stage.keySent, stage.working)
         return DiskResult.Failed("The connection for opening the Linux disk broke: ${problem.message ?: "it was closed"}")
     }
 
     private fun printable(message: Protocol.Message) =
         message.payload.decodeToString().map { if (it in ' '..'~') it else '?' }.joinToString("")
+
+    /** How far the talk came. */
+    private class Stage {
+        var keySent = false
+        var working = false
+    }
 
     /** Notes whether anything arrived, and stops a guest that keeps sending after its time is up. */
     private class Source(private val input: InputStream) : InputStream() {
@@ -179,10 +201,11 @@ class DiskLink internal constructor(private val log: (String) -> Unit, private v
         const val WRONG_KEY = "The stored key does not open the Linux disk. Use the recovery key."
         const val WRONG_RECOVERY_KEY = "The recovery key does not open the Linux disk."
 
-        /** Nothing of the person's is on such a disk, and only a new one helps. */
-        const val UNFINISHED = "The installation of Linux did not finish. Linux has to be installed again."
+        /** The person's files may still be on it, so this must not lead to a new install by itself. */
+        const val DAMAGED = "The Linux disk is damaged. Nothing was changed."
 
-        private val ENDED = DiskResult.Failed("The VM stopped before the Linux disk was open. See the log.")
+        /** Only for a disk that is not known as installed: nothing of the person's is on it, and only a new one helps. */
+        const val UNFINISHED = "The installation of Linux did not finish. Linux has to be installed again."
 
         /** The guest's longest message is an error text of 199 bytes. */
         private const val MESSAGE_LIMIT = 1024

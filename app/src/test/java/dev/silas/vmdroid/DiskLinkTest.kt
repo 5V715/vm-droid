@@ -146,14 +146,14 @@ class DiskLinkTest {
         }
     }
 
-    private fun refusal(how: DiskOpen, text: String): String {
+    private fun refusal(how: DiskOpen, text: String, installed: Boolean = true): String {
         guest { phone ->
             phone.say(24, "locked")
             phone.hear()
             phone.say(28, text)
             phone.say(24, "locked")
         }
-        return failure(open(how))
+        return failure(open(how, installed))
     }
 
     @Test
@@ -169,6 +169,47 @@ class DiskLinkTest {
         assertEquals("the Linux file system is damaged", refusal(DiskOpen.Unlock(key), "the Linux file system is damaged"))
         assertEquals("The recovery key does not open the Linux disk.", refusal(DiskOpen.Recover(RECOVERY, null), "wrong key"))
         assertEquals("bad? text", refusal(DiskOpen.Unlock(key), "bad\u001b text"))
+    }
+
+    @Test
+    fun aDiskInUseIsNeverCalledUnfinished() {
+        val text = "the install did not finish"
+        for (how in listOf(DiskOpen.Unlock(key), DiskOpen.Recover(RECOVERY, null))) {
+            assertEquals("The Linux disk is damaged. Nothing was changed.", refusal(how, text, installed = true))
+            assertEquals(DiskLink.UNFINISHED, refusal(how, text, installed = false))
+        }
+        guest { phone ->
+            phone.say(24, "locked")
+            phone.rest()
+        }
+        assertEquals("Linux is installed already. Nothing was changed.", failure(open(DiskOpen.Install(key, RECOVERY))))
+    }
+
+    @Test
+    fun aRefusalCountsAlsoWhenTheVmEndsRightAfterIt() {
+        guest { phone ->
+            phone.say(24, "locked")
+            phone.hear()
+            phone.say(28, "wrong key")
+            alive = false
+        }
+        assertEquals(DiskLink.WRONG_KEY, failure(open(DiskOpen.Unlock(key))))
+    }
+
+    @Test
+    fun saysHowFarItCameWhenTheVmEnds() {
+        for ((sent, working) in listOf(false to false, true to false, true to true)) {
+            alive = true
+            guest { phone ->
+                // Without the rest of its message, there is no state to answer.
+                if (sent) phone.say(24, "blank") else phone.getOutputStream().write(24)
+                if (sent) phone.hear()
+                if (working) phone.say(27, byteArrayOf(0))
+                alive = false
+                phone.rest()
+            }
+            assertEquals(DiskResult.Ended(sent, working), open(DiskOpen.Install(key, RECOVERY), installed = false))
+        }
     }
 
     @Test
@@ -216,7 +257,7 @@ class DiskLinkTest {
             phone.rest()
         }
         val start = System.nanoTime()
-        assertTrue(open(DiskOpen.Install(key, RECOVERY), installed = false) is DiskResult.Failed)
+        assertEquals(DiskResult.Ended(keySent = true, working = true), open(DiskOpen.Install(key, RECOVERY), installed = false))
         assertTrue(System.nanoTime() - start < 2_000_000_000)
     }
 
@@ -237,7 +278,7 @@ class DiskLinkTest {
             override fun cancel() = Unit
         } }
         val start = System.nanoTime()
-        assertTrue(open(DiskOpen.Unlock(key), link = link(stream)) is DiskResult.Failed)
+        assertTrue(open(DiskOpen.Unlock(key), link = link(stream)) is DiskResult.Ended)
         assertTrue(System.nanoTime() - start < 2_000_000_000)
     }
 
@@ -258,8 +299,13 @@ class DiskLinkTest {
 
     @Test
     fun givesUpWaitingWhenTheVmEnds() {
-        alive = false
-        assertTrue(open(DiskOpen.Unlock(key), link = link { throw IOException("refused") }) is DiskResult.Failed)
+        var refused = 0
+        val link = link {
+            if (++refused == 3) alive = false
+            throw IOException("refused")
+        }
+        assertEquals(DiskResult.Ended(keySent = false, working = false), open(DiskOpen.Unlock(key), link = link))
+        assertEquals(3, refused)
     }
 
     @Test

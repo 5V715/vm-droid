@@ -14,7 +14,11 @@ enum class GraphicsChoice(val label: String, val detail: String, val backends: L
 }
 
 /** How one run of the VM went. [secondsUp] counts from the moment Linux answered. */
-data class Outcome(val answered: Boolean, val accelerated: Boolean, val clean: Boolean, val secondsUp: Long)
+data class Outcome(val answered: Boolean, val accelerated: Boolean, val clean: Boolean, val secondsUp: Long) {
+    companion object {
+        val NOT_ANSWERED = Outcome(answered = false, accelerated = false, clean = false, secondsUp = 0)
+    }
+}
 
 object Fallback {
     /** A GPU mode that crashes later than this has been in use, so the VM is not restarted unasked. */

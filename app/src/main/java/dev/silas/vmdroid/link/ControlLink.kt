@@ -8,12 +8,25 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** What the guest says about itself once its desktop is up. */
-data class GuestInfo(val renderer: String, val accelerated: Boolean, val version: Int) {
+data class GuestInfo(
+    val renderer: String,
+    val accelerated: Boolean,
+    /** Of the installed system, on the data disk. */
+    val version: Int,
+    /** Of the system disk that Linux was started with. Null if the guest does not say. */
+    val image: Int? = null,
+) {
     val isOld get() = version < NEEDED_VERSION
+
+    /** Updates only go forward, so an older image leaves the system as it is, but its kernel is used. */
+    val hasOlderImage get() = image != null && image < version
 
     companion object {
         /** The content of guest/overlay/etc/glassvm/version. */
         const val NEEDED_VERSION = 27
+
+        /** Takes the HELLO's `image` as the JSON parser gave it. */
+        fun imageVersion(value: Any?): Int? = (value as? Int)?.takeIf { it in 1..100_000 }
     }
 }
 
@@ -85,7 +98,12 @@ class ControlLink(
         queue.clear()
         connected = true
         // Called before anything is sent, so the owner can queue the state the guest has to know first.
-        onGuest(GuestInfo(info.optString("renderer", "unknown"), info.optBoolean("accelerated"), info.optInt("version")))
+        onGuest(
+            GuestInfo(
+                info.optString("renderer", "unknown"), info.optBoolean("accelerated"), info.optInt("version"),
+                GuestInfo.imageVersion(info.opt("image")),
+            ),
+        )
 
         val reader = thread(name = "control-link-reader", isDaemon = true) {
             runCatching {
