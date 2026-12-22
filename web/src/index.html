@@ -11,6 +11,8 @@
 <body>
   <video id="screen" autoplay muted playsinline tabindex="0" aria-label="Linux desktop" hidden></video>
 
+  <audio id="sound"></audio>
+
   <div id="toolbar" hidden>
     <button id="handle" type="button" aria-label="Toolbar" aria-expanded="false" aria-controls="bar"><span></span></button>
     <div id="bar">
@@ -23,8 +25,11 @@
         <button type="button" data-combo="alt-tab">Alt+Tab</button>
         <button type="button" data-combo="ctrl-alt-del">Ctrl+Alt+Del</button>
         <button id="keyboard" type="button" aria-pressed="false">Keyboard</button>
+        <button id="mute" type="button" aria-pressed="false">Mute</button>
         <button id="logout" type="button">Log out</button>
       </div>
+      <button id="sound-hint" type="button" hidden>Sound is off — click to turn it on</button>
+      <p id="sound-problem" role="status" hidden>This browser cannot play the sound.</p>
       <p id="stats"></p>
     </div>
   </div>

@@ -9,6 +9,7 @@ function client(others?: Others) {
   const state = { visible: true, reachable: true };
   const links: { events: LinkEvents; closed: boolean }[] = [];
   const shown: unknown[] = [];
+  const sounds: unknown[] = [];
   const value = new Client(
     (events) => {
       const link = { events, closed: false };
@@ -22,11 +23,12 @@ function client(others?: Others) {
       streaming: () => shown.push(["streaming"]),
       failed: (message) => shown.push(["failed", message]),
       video: () => {},
+      sound: (stream) => sounds.push(stream),
     },
     () => state.visible,
     others,
   );
-  return { value, links, shown, state };
+  return { value, links, shown, sounds, state };
 }
 
 test("a refused socket while the phone answers shows the login", async () => {
@@ -192,4 +194,16 @@ test("stop closes the link and ends the retries", async () => {
   value.stop();
   expect(links[1]!.closed).toBe(true);
   expect(shown.filter((entry) => (entry as string[])[0] === "login")).toEqual([]);
+});
+
+test("the sound ends with the connection, and one from an earlier connection is ignored", () => {
+  const { value, links, sounds } = client();
+  value.start();
+  links[0]!.events.opened();
+  links[0]!.events.sound("first" as never);
+  expect(sounds.at(-1)).toBe("first");
+  links[0]!.events.closed(true);
+  expect(sounds.at(-1)).toBeNull();
+  links[0]!.events.sound("late" as never);
+  expect(sounds.at(-1)).toBeNull();
 });

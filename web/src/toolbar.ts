@@ -11,6 +11,7 @@ export interface ToolbarActions {
   fullscreen(): void;
   lock(): void;
   keyboard(): void;
+  mute(): void;
   logout(): void;
   /** Whether it is open, for the statistics. */
   opened(open: boolean): void;
@@ -67,6 +68,7 @@ export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar
   find("#fullscreen").addEventListener("click", actions.fullscreen);
   find("#lock").addEventListener("click", actions.lock);
   find("#keyboard").addEventListener("click", actions.keyboard);
+  find("#mute").addEventListener("click", actions.mute);
   find("#logout").addEventListener("click", actions.logout);
 
   return { close: () => show(false) };

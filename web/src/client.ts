@@ -11,6 +11,7 @@ export interface View {
   /** Nothing more happens until the person asks for it. */
   failed(message: string): void;
   video(stream: MediaStream | null): void;
+  sound(stream: MediaStream | null): void;
 }
 
 /** The other windows of this browser, which share its session: a BroadcastChannel. */
@@ -57,7 +58,7 @@ export class Client {
     this.secondLook = false;
     this.retry.cancel();
     this.drop();
-    this.view.video(null);
+    this.nothingToPlay();
   }
 
   send(message: Uint8Array): boolean {
@@ -77,6 +78,11 @@ export class Client {
     if (!this.running || (this.openedAt !== null && this.openedAt > at)) return;
     this.stop();
     this.view.failed("Opened in another window");
+  }
+
+  private nothingToPlay() {
+    this.view.video(null);
+    this.view.sound(null);
   }
 
   private drop() {
@@ -105,6 +111,7 @@ export class Client {
           this.view.streaming();
         },
         video: (stream) => current() && this.view.video(stream),
+        sound: (stream) => current() && this.view.sound(stream),
         error: (message) => {
           if (!current()) return;
           this.stop();
@@ -121,7 +128,7 @@ export class Client {
     const wasConnected = this.isOpen;
     this.drop();
     const generation = this.generation;
-    this.view.video(null);
+    this.nothingToPlay();
     if (opened) {
       this.secondLook = false;
       this.view.connecting(

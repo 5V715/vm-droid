@@ -5,6 +5,7 @@ import { login, loginMessage, logout } from "./login";
 import { withTimeout } from "./request";
 import { bindScreen } from "./screen";
 import { bindSoftKeys } from "./softkeys";
+import { Sound } from "./sound";
 import { describeStats, StatsMeter } from "./stats";
 import { openLink } from "./stream";
 import { bindToolbar } from "./toolbar";
@@ -28,6 +29,9 @@ const softKeys = element<HTMLInputElement>("softkeys");
 const fullscreenButton = element<HTMLButtonElement>("fullscreen");
 const lockButton = element<HTMLButtonElement>("lock");
 const keyboardButton = element<HTMLButtonElement>("keyboard");
+const muteButton = element<HTMLButtonElement>("mute");
+const soundHint = element("sound-hint");
+const soundProblem = element("sound-problem");
 const statsText = element("stats");
 
 const request = withTimeout((url, init) => fetch(url, init), REQUEST_MS);
@@ -68,6 +72,11 @@ function show(view: "login" | "status" | "desktop", text = "") {
   }
 }
 
+const sound = new Sound(element<HTMLAudioElement>("sound"), (state) => {
+  soundHint.hidden = state !== "blocked";
+  soundProblem.hidden = state !== "unsupported";
+});
+
 const client = new Client(
   (events) => openLink({
     socket: () => new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/signal`),
@@ -94,6 +103,7 @@ const client = new Client(
       // Muted, so this is allowed without a click.
       if (stream) video.play().catch(() => {});
     },
+    sound: (stream) => sound.play(stream),
   },
   () => document.visibilityState === "visible",
   typeof BroadcastChannel === "undefined" ? undefined : (new BroadcastChannel("vmdroid") as unknown as Others),
@@ -144,6 +154,10 @@ const toolbar = bindToolbar(toolbarRoot, {
     else softKeys.focus();
     focusDesktop();
   },
+  mute() {
+    muteButton.setAttribute("aria-pressed", String(sound.toggleMute()));
+    focusDesktop();
+  },
   async logout() {
     client.stop();
     show("status", "Logging out");
@@ -181,6 +195,12 @@ document.addEventListener("pointerlockchange", () => {
   input.setMode(locked ? "relative" : "absolute");
   lockButton.setAttribute("aria-pressed", String(locked));
 });
+
+// Which of these a browser takes for a gesture depends on the browser and on mouse, touch or key. The
+// hint in the bar needs nothing of its own: a click on it is one of these.
+for (const type of ["pointerdown", "pointerup", "click", "keydown"]) {
+  window.addEventListener(type, () => sound.gesture(), { capture: true });
+}
 
 video.addEventListener("blur", desktop.release);
 window.addEventListener("blur", desktop.release);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { openLink, parseSignal, preferH264, type LinkEvents } from "../src/stream";
+import { askStereo, openLink, parseSignal, preferH264, type LinkEvents } from "../src/stream";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -64,6 +64,7 @@ function open() {
     opened: () => log.push("opened"),
     channelOpen: () => log.push("channelOpen"),
     video: () => log.push("video"),
+    sound: () => log.push("sound"),
     error: (message) => log.push(["error", message]),
     closed: (opened) => log.push(["closed", opened]),
   };
@@ -184,4 +185,27 @@ test("only known signalling messages are taken", () => {
 test("H.264 comes first and nothing is dropped", () => {
   expect(preferH264([VP8, H264] as never)).toEqual([H264, VP8]);
   expect(preferH264([VP8] as never)).toBeNull();
+});
+
+test("picture and sound are told apart", async () => {
+  const { socket, peer, log } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  peer.ontrack!({ track: { kind: "audio" }, streams: [{}] });
+  peer.ontrack!({ track: { kind: "video" }, streams: [{}] });
+  expect(log).toEqual(["opened", "sound", "video"]);
+});
+
+test("Opus is asked for in stereo, once, and nothing else changes", () => {
+  const sdp = (opus: string) => [
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111 63", "a=rtpmap:111 opus/48000/2", `a=fmtp:111 ${opus}`,
+    "a=rtpmap:63 red/48000/2", "a=fmtp:63 111/111", "m=video 9 UDP/TLS/RTP/SAVPF 96", "a=fmtp:96 profile-level-id=42e01f", "",
+  ].join("\r\n");
+  const stereo = sdp("minptime=10;useinbandfec=1;stereo=1");
+  expect(askStereo(sdp("minptime=10;useinbandfec=1"))).toBe(stereo);
+  expect(askStereo(stereo)).toBe(stereo);
+  // Firefox asks by itself.
+  expect(askStereo(sdp("maxplaybackrate=48000;stereo=1;useinbandfec=1"))).toBe(sdp("maxplaybackrate=48000;stereo=1;useinbandfec=1"));
+  expect(askStereo(sdp("sprop-stereo=1"))).toBe(sdp("sprop-stereo=1;stereo=1"));
+  expect(askStereo("the offer")).toBe("the offer");
 });

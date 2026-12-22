@@ -35,12 +35,23 @@ export function preferH264(codecs: RTCRtpCodec[]): RTCRtpCodec[] | null {
   return [...codecs.filter(h264), ...codecs.filter((codec) => !h264(codec))];
 }
 
+/**
+ * Asks for the sound in stereo. Without this, browsers tell the phone that one channel is enough, and
+ * play only one.
+ */
+export function askStereo(sdp: string): string {
+  const opus = /^a=rtpmap:(\d+) opus\/48000\/2\r?$/im.exec(sdp)?.[1];
+  if (!opus) return sdp;
+  return sdp.replace(new RegExp(`^(a=fmtp:${opus} )(?!(?:.*;)?\\s*stereo=)([^\\r\\n]*)`, "m"), "$1$2;stereo=1");
+}
+
 export interface LinkEvents {
   /** The phone took the socket, and so this is now its browser. */
   opened(): void;
   /** The data channel is open: there is no picture until the phone learns the window's size. */
   channelOpen(): void;
   video(stream: MediaStream): void;
+  sound(stream: MediaStream): void;
   /** The phone says why it cannot go on. */
   error(message: string): void;
   /** [opened] is whether the socket ever did; if not, the phone refused it or is not there. */
@@ -113,7 +124,10 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
       if (connection.connectionState === "failed" || connection.connectionState === "closed") dropSoon();
     };
     connection.ontrack = ({ track, streams }) => {
-      if (!done && track.kind === "video") events.video(streams[0] ?? new MediaStream([track]));
+      if (done) return;
+      const stream = streams[0] ?? new MediaStream([track]);
+      if (track.kind === "video") events.video(stream);
+      else events.sound(stream);
     };
     socket.onmessage = ({ data }) => {
       const signal = typeof data === "string" ? parseSignal(data) : null;
@@ -144,7 +158,8 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
     };
     channel.onclose = dropSoon;
 
-    const offer = await connection.createOffer();
+    const { type, sdp } = await connection.createOffer();
+    const offer = { type, sdp: askStereo(sdp ?? "") };
     await connection.setLocalDescription(offer);
     if (done) return;
     socket.send(JSON.stringify({ type: "offer", sdp: offer.sdp }));

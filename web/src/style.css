@@ -146,6 +146,8 @@ button:disabled { opacity: 0.6; cursor: default; }
   transition: transform 0.15s ease-out;
 }
 .buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.4rem; }
+#sound-hint { display: block; margin: 0.4rem auto 0; border-color: var(--accent); }
+#sound-problem { margin: 0.4rem 0 0; text-align: center; }
 #stats { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.85rem; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* Out of sight, but able to take the focus that opens the on-screen keyboard. 16px, or iOS zooms. */
