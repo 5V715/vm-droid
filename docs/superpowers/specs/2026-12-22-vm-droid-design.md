@@ -1,0 +1,262 @@
+# VM Droid design
+
+**Intent:** carry a hardware-accelerated Linux desktop on the phone and use it from any browser
+nearby. The phone runs the VM (as in [glass-vm](https://github.com/5V715/glass-vm)) and serves it as a
+web page; the browser is the screen, keyboard and mouse. Everything Linux stores is encrypted on the
+phone and opens only with the owner's fingerprint.
+
+**Why:** a personal machine that is always in the pocket, needs no cable or display of its own, and
+leaves nothing on the computer it is used from.
+
+## Decided by Silas
+
+- Based on glass-vm's work: Android Virtualization Framework (AVF), GPU rendering, the Debian guest.
+- The outlet is a web endpoint served by the phone, usable from any browser.
+- Storage is encrypted. Starting the VM needs a biometric check on the phone.
+- The browser logs in with a one-time code that the phone generates.
+- WebRTC for the stream, one page over HTTPS, resolution follows the browser window.
+- A relay that makes phones reachable over the internet, with a list of VMs, comes later.
+
+Everything else below is Claude's call and open to correction.
+
+## Goals (milestone 1)
+
+1. Tap Start on the phone, confirm with a fingerprint, and the encrypted VM boots.
+2. The phone shows an address and a one-time code. A browser on the same network opens the address,
+   enters the code and gets the desktop in the full window.
+3. Picture as H.264 from the phone's hardware encoder, keyboard and mouse from the browser, sound
+   from Linux in the browser, text clipboard both ways.
+4. The desktop takes the size of the browser window and follows when it changes.
+5. The VM keeps running with the phone's screen off and when the browser disconnects. Stopping the
+   VM locks the storage again.
+6. The app shows which renderer is really active, as glass-vm does.
+
+**Later, in this order:** browser microphone and controllers; file upload and download in the page;
+a trusted certificate for LAN addresses; the relay with a VM list; several VMs.
+
+**Non-goals:** external display output and the phone as touchpad (that is glass-vm), x86 programs.
+
+**Anti-goals:**
+- Silently falling back to software rendering or to software video encoding.
+- Any way to reach the desktop without the one-time code, or to start the VM without the fingerprint.
+- Key material or disk contents readable in the phone's storage while the VM is stopped.
+
+## Constraints
+
+- All AVF constraints of glass-vm hold: Android 16+, ARM64, non-protected VMs, two permissions granted
+  with ADB plus the hidden-API exemption, `customMemoryBackingFiles` for the picture, the gfxstream
+  findings and guest patches. See glass-vm's design document; that work is copied, not redone.
+- A browser cannot read shared memory, so the picture must be encoded. That adds latency and
+  compression that glass-vm does not have.
+- Clipboard access, capturing all keys and the microphone need a secure context, so the page must be
+  HTTPS. A phone on a LAN address has no publicly trusted certificate.
+- The VM is not a protected VM: while it runs, its memory (and so the disk key) is visible to
+  Android's system. The encryption protects data at rest, not a running VM against a rooted phone.
+- AVF takes disks as plain files, so encryption cannot sit between the file and the VM on the
+  Android side. It has to happen inside the guest.
+
+## Approaches
+
+**Stream**
+
+| | Trade-off |
+| --- | --- |
+| **A. WebRTC from the app (chosen)** | Hardware H.264, congestion control, always encrypted (DTLS-SRTP), sound and data channels in one connection, and the relay later needs only signalling plus TURN. Costs a large native library in the app. |
+| B. WebSocket + WebCodecs | Small and simple, but WebCodecs exists only in secure contexts, TCP stalls on packet loss, and a relay would have to carry all the video itself. |
+| C. Remote desktop server in the guest (VNC/RDP/Selkies + web client) | No app work for the stream, but the guest has no hardware encoder, so the CPU encodes. Slow and hot. |
+
+**Encryption**
+
+| | Trade-off |
+| --- | --- |
+| **A. LUKS2 in the guest, key from the Android Keystore over vsock (chosen)** | Standard format, the key never touches storage unwrapped, works with AVF's plain disk files. Needs an early-boot step in the guest. |
+| B. Rely on Android's file-based encryption | No work, but an unlocked phone gives access, and there is no tie to the fingerprint. Rejected: Silas wants encrypted storage with biometric start. |
+| C. Passphrase typed in the browser | No Keystore, but the secret is typed on foreign computers. Rejected in favour of the fingerprint. |
+
+## Design
+
+```
+guest: labwc > screencopy > glassvm-present > shared memory            (unchanged from glass-vm)
+phone: shared memory > Surface of a SurfaceTexture > libwebrtc hardware encoder > WebRTC video
+phone: Linux sound (vsock 7001) > WebRTC audio
+browser: keys / pointer / clipboard > WebRTC data channel > vsock 7000 > agent > uinput
+phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
+```
+
+### Repository
+
+- `app/` and `guest/` start as a copy of glass-vm at commit `77444cf`, with its history squashed
+  into one import commit that names that commit. The scion-avf credit stays in the README.
+- App id and package `dev.silas.vmdroid`, app name "VM Droid".
+- Inside the guest the `glassvm` names (services, paths, boot parameters) stay in milestone 1, so that
+  GPU fixes can be carried over from glass-vm by patch. Renaming is a later, separate change.
+- Removed from the app: `display/GlassesPresentation`, `display/Presenter` as a display sink,
+  `input/` views and gestures, `Gamepads`, `MicInput`, the external-display audio routing and the
+  touchpad UI. Kept: `avf/`, `vm/`, `link/`, `files/`, `SharedFramebuffer`, `framebuffer.c`, `Keys`.
+- New: `web/` (the page, TypeScript, no framework, bundled with esbuild into the app's assets).
+- CI as in glass-vm: one workflow for the app, one for the guest image.
+
+### Encrypted storage
+
+- The image from CI (`vmlinuz`, `initrd.img`, `rootfs.img`) contains nothing personal and stays
+  unencrypted. It becomes a **read-only system disk** (`/dev/vda`).
+- The app creates a second, sparse **data disk** (`/dev/vdb`, 16 GiB by default, a setting before
+  first start). It holds a LUKS2 container (aes-xts-plain64, 512-bit key) with an ext4 file system.
+- **First start ("install"):** the initramfs finds no LUKS header on the data disk, formats it,
+  copies the system disk's contents into it, and boots from it. Expected to take a minute or two; the
+  app shows progress. From then on `/` is the encrypted data disk, so packages, settings, browser
+  profiles and home are all encrypted. The system disk is only read again for a reinstall.
+- **Importing a new image keeps the data.** The kernel and initramfs always come from the imported
+  image. At every boot, after unlocking, the initramfs compares `/etc/glassvm/version` on the system
+  disk with the installed one. If the system disk is newer, it copies the parts this project owns
+  from the system disk into the encrypted root before switching to it: the kernel's module tree
+  (with the patched `virtio-gpu.ko`), `/usr/local`, `/etc/glassvm` and the other files of
+  `guest/overlay` (from a list written by `guest/build.sh`). Debian's own packages are left to apt.
+  "Reinstall" (erases Linux) stays as a separate, confirmed action in the settings. The QEMU tests
+  cover an update from an older installed version.
+- **Disk key:** 64 random bytes made on the phone at first start. Stored only wrapped: AES-256-GCM
+  with an Android Keystore key that is hardware-backed (StrongBox when the phone has it), requires
+  `BIOMETRIC_STRONG` for every use, and is invalidated when a new biometric is enrolled.
+- **Start:** `BiometricPrompt` with the cipher as `CryptoObject` unwraps the key. No device-PIN
+  fallback. The VM is created only after the prompt succeeded.
+- **Hand-over:** the initramfs listens on vsock port 7003 and accepts only the host (CID 2). Messages
+  use glass-vm's framing (`u8 type, u32 BE length, payload`): guest sends 24 DISK_STATE
+  (`blank` | `locked`), phone answers 25 DISK_FORMAT (key + recovery key) or 26 DISK_UNLOCK (key), guest
+  reports 27 DISK_PROGRESS (percent) and 28 DISK_RESULT (ok or an error text). The app sends
+  DISK_FORMAT only when it has itself never installed onto this data disk; a `blank` report for a
+  disk the app knows as installed is an error shown to the person, never a silent reformat.
+- **One fingerprint per start, not per boot.** glass-vm's Automatic graphics mode may boot the VM
+  several times in a row (it tries GPU modes and restarts one that crashes in its first 60 seconds).
+  The app keeps the unwrapped key in memory, never on storage, for that start sequence only, and
+  overwrites it once a mode has run for 60 seconds or the start has failed. Any later boot, including
+  a reboot from inside Linux, needs the fingerprint again. Automatic may end in software rendering as
+  in glass-vm: allowed, but always shown.
+- **Recovery key:** at install the app also generates a recovery key (160 bits, shown once as groups
+  of letters and digits, with the advice to store it in a password manager). It is a second LUKS key
+  slot with argon2id. "Unlock with recovery key" in the app (typed on the phone, never in the
+  browser) starts the VM with it: 29 DISK_RECOVER (recovery key, and a new disk key when one can be
+  made). If a strong biometric is enrolled, the app first makes a new Keystore key and disk key, and
+  the guest replaces the old disk key slot. If none is usable (sensor broken, nothing enrolled), the
+  recovery key unlocks that one start only and has to be typed again next time. This is the single
+  exception to "no start without the fingerprint". **Open question for Silas, see hand-over.**
+- Discard requests pass through LUKS (`allow-discards`) so the data disk file stays sparse. That
+  reveals which blocks are unused; accepted.
+- No swap in the guest. Android backup of the app's data is turned off.
+- The shared phone folder of glass-vm stays as an option and is **off by default**, with a note that
+  files there are outside the encrypted disk.
+
+### Web endpoint and login
+
+- A foreground service runs an HTTPS server on port 8443 while the VM runs, on the Wi-Fi, hotspot and
+  USB-tethering interfaces. It holds a Wi-Fi lock and a partial wake lock.
+- **Certificate:** self-signed, made at first start (ECDSA P-256, ten years, the phone's addresses
+  as names). The browser warns once per computer. The app shows the certificate's SHA-256
+  fingerprint so it can be compared. A publicly trusted certificate comes with the relay milestone.
+- The app's main screen while running: the address (`https://<ip>:8443`, and
+  `https://vm-droid.local:8443` announced by mDNS), the current one-time code, who is connected
+  (browser and address), Disconnect, Stop.
+- **One-time code:** 6 digits from `SecureRandom`, shown only on the phone. A code is valid for
+  60 seconds and for one login; a new one appears automatically. Three wrong attempts invalidate the
+  current code; ten wrong attempts in a row block logins until the person taps "Allow logins" on the
+  phone. Codes are compared in constant time.
+- **Session:** a successful login sets a random 256-bit token as a `Secure`, `HttpOnly`,
+  `SameSite=Strict` session cookie. One session at a time: a new login ends the previous one. A
+  session ends with Log out in the page, Disconnect or Stop on the phone, or after 30 minutes without
+  a connection. Nothing else is stored in the browser.
+- **Endpoints:** `GET /` (page and assets, no secrets in them), `POST /login`, `POST /logout`, and a
+  WebSocket `/signal` that needs the session and carries the WebRTC offer, answer and ICE candidates.
+  Everything else is 404. Strict CSP, no third-party resources.
+- **Known limit, stated in the README:** with a self-signed certificate, an attacker who controls the
+  network and whose certificate warning is accepted could relay the code and take over the session.
+  The phone's "who is connected" line and the fingerprint comparison are the defence in milestone 1.
+  A code-authenticated key exchange (PAKE) that binds the code to the WebRTC fingerprints is the
+  planned hardening; the relay's trusted certificate also closes it.
+
+### Stream
+
+- **Library:** a prebuilt libwebrtc for Android (candidate: `io.getstream:stream-webrtc-android`;
+  the builder checks the current version and licence).
+- **Video:** a custom capturer owns a `SurfaceTextureHelper`. glass-vm's native presenter writes the
+  shared framebuffer to that helper's Surface exactly as it wrote to the glasses' Surface, so the
+  guest and `framebuffer.c` stay as they are. Frames are produced only when the guest's frame
+  counter advances; a still desktop sends nearly nothing. H.264 from the hardware encoder
+  (`HardwareVideoEncoderFactory`); if the phone offers none, the app says so instead of encoding in
+  software. Up to 60 fps. Bitrate adapts, 2 to 20 Mbit/s, starting at 8. Content hint "detail" in the
+  browser and degradation preference "maintain resolution" on the phone, because text matters more
+  than smooth motion.
+- **Size:** the page sends its window size times the device pixel ratio, rounded to even numbers and
+  capped (default 1920x1200, setting up to 3840x2160). The app sends glass-vm's STOP and START with
+  the new size, at most twice a second while the window is being resized. The video element letterboxes
+  meanwhile.
+- **Sound:** the agent's 48 kHz stereo PCM (vsock 7001) goes out as a WebRTC Opus track. libwebrtc's
+  Android audio module expects a microphone, so feeding PCM into it is the main technical risk of the
+  stream. The builder spikes it first; the fallback is Opus frames from `MediaCodec` over a data
+  channel, decoded with WebCodecs in the page.
+- **ICE:** host candidates only in milestone 1 (same network). No STUN or TURN servers are contacted.
+- **Reconnect:** the page reconnects by itself while its session is valid. The VM and its programs
+  are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
+  copying frames.
+
+### Input and clipboard
+
+- One ordered, reliable data channel `control` carries glass-vm's control messages unchanged in
+  format, so `ControlLink` forwards them to vsock 7000 after checking type and length. Allowed from
+  the browser: INPUT, TEXT, CLIPBOARD and the new size request. SHUTDOWN is not accepted from the page.
+- **Keyboard:** `KeyboardEvent.code` maps to Linux key codes (a table in `web/`, tested against
+  glass-vm's `Keys`). Linux applies the layout, set in the app's settings as in glass-vm. In full
+  screen the page uses the Keyboard Lock API where the browser has it (Chromium), so Esc, Alt+Tab and
+  Super reach Linux; elsewhere a small toolbar offers those keys. All held keys are released when the
+  page loses focus or the channel closes.
+- **Pointer:** absolute. The agent gets a second uinput device (an absolute pointer, `EV_ABS` X/Y in
+  0..65535) next to glass-vm's relative one; the page sends positions scaled to the video. The
+  browser's own cursor is hidden over the video and Linux draws its cursor in the picture. A toolbar
+  switch turns on Pointer Lock with relative motion for programs that need it. Wheel events become
+  scroll events. Touch screens: one finger moves and taps, two fingers scroll, long press is a right
+  click; a toolbar button opens the device's soft keyboard and sends TEXT.
+- **Clipboard:** text, with glass-vm's messages. Where the browser allows the asynchronous clipboard
+  API, copy in Linux arrives in the computer's clipboard and the computer's clipboard is sent on
+  focus. Elsewhere Ctrl+V in the page sends the pasted text first, and a toolbar button shows the
+  last text copied in Linux.
+- **Page layout:** the video fills the window. A small handle at the top edge opens the toolbar:
+  full screen, pointer mode, special keys, soft keyboard, clipboard, statistics (resolution, fps,
+  bitrate, round-trip time), Log out.
+
+### Security summary
+
+- At rest: disk key only wrapped by a biometric-bound hardware key; recovery key only with the person.
+- Start: fingerprint on the phone. Login: one-time code from the phone, rate limited, one session.
+- In transit: HTTPS for the page and signalling, DTLS-SRTP for the stream.
+- The guest stays untrusted towards the app, as in glass-vm: every message and framebuffer field is
+  checked. The browser is untrusted towards the app in the same way.
+- Not covered: a rooted or compromised phone while the VM runs; key loggers or screen capture on the
+  computer whose browser is used.
+
+## Expected performance (to be measured on the Pixel 9a)
+
+- Linux itself as in glass-vm ("GPU for apps": programs on the GPU, the desktop drawn by the CPU).
+- 1080p at up to 60 fps. Added delay from encoding, Wi-Fi and decoding: roughly 30 to 70 ms on a good
+  5 GHz network. Fine for desktop work, noticeable in fast games.
+- Text slightly softer than glass-vm's direct picture, most visible on coloured text, because browsers
+  decode H.264 with halved colour resolution.
+- Disk encryption uses the CPU's AES instructions and should not be the bottleneck.
+- Battery and heat: VM, encoder and Wi-Fi together are a heavy load. Unknown until measured.
+
+The app's statistics line and the Log give the real numbers.
+
+## Testing
+
+- App unit tests: code generation, attempt limits and session rules; key wrapping with a fake
+  Keystore; validation of messages from the page; the disk hand-over protocol against a fake guest.
+- Web unit tests: key code table, pointer scaling, message encoding.
+- Guest in QEMU (CI): install onto a blank data disk, reboot, unlock with the key, wrong key
+  refused, recovery key works, then glass-vm's existing boot tests on the encrypted root.
+- Not testable in CI, checked on the phone: biometric prompt, hardware encoder, the stream end to
+  end, latency. CI has no AVF.
+
+## Left to the builder
+
+- The HTTPS/WebSocket server library (must do TLS on Android; Ktor is preferred if an engine fits).
+- How the initramfs step is built (initramfs-tools hook, a small C or shell helper for vsock).
+- The exact libwebrtc artefact and the audio path chosen after the spike.
+- The order of work inside milestone 1, as long as the first deliverable is: encrypted boot with
+  fingerprint, login with code, picture and input. Sound and clipboard may follow as a second step.
