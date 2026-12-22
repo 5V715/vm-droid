@@ -1,0 +1,25 @@
+#!/bin/sh
+# Puts the data disk step and all it needs into the initramfs. Installed as
+# /etc/initramfs-tools/hooks/vmdroid-disk. guest/build.sh checks the result.
+case "${1:-}" in
+  prereqs) echo ""; exit 0 ;;
+esac
+set -e
+# shellcheck source=/dev/null
+. /usr/share/initramfs-tools/hook-functions
+
+copy_exec /usr/local/lib/glassvm/vmdroid-disk /usr/lib/vmdroid/vmdroid-disk
+copy_file script /usr/local/lib/glassvm/vmdroid-disk.sh /usr/lib/vmdroid/disk.sh
+copy_exec /usr/sbin/cryptsetup /sbin
+copy_exec /usr/bin/rsync /bin
+copy_exec /usr/sbin/mke2fs /sbin/mkfs.ext4
+copy_exec /usr/sbin/blkid /sbin
+copy_file config /etc/mke2fs.conf || [ $? = 1 ]  # 1: another hook was faster
+# argon2 runs in threads, and glibc loads this library only when one ends.
+copy_libgcc
+
+# Naming one that is built into the kernel does no harm.
+manual_add_modules dm_mod dm_crypt vmw_vsock_virtio_transport virtio_console virtio_blk virtio_pci ext4
+# The kernel picks the AES code that fits the CPU by itself, so all of it has to be there.
+manual_add_modules xts algif_skcipher algif_hash
+copy_modules_dir kernel/arch/arm64/crypto

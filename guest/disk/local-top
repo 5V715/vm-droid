@@ -1,0 +1,35 @@
+#!/bin/sh
+# Opens the encrypted data disk with the phone's key before the root file system is mounted.
+# Installed as /etc/initramfs-tools/scripts/local-top/vmdroid-disk.
+case "${1:-}" in
+  prereqs) echo ""; exit 0 ;;
+esac
+
+way=vsock
+VMDROID_DATA=/dev/vdb
+# shellcheck disable=SC2013
+for word in $(cat /proc/cmdline); do
+  case "$word" in
+    glassvm.disk=*) way="${word#*=}" ;;
+    glassvm.data=/dev/*) VMDROID_DATA="${word#*=}" ;;
+  esac
+done
+export VMDROID_DATA VMDROID_SYSTEM=/dev/vda
+
+# The init script reads this file after each step. Whatever root= says, the only root is the
+# encrypted disk: the unencrypted system disk is never booted. And when something fails after the
+# disk is open, the VM restarts instead of offering a shell on the console.
+printf 'ROOT=/dev/mapper/vmdroid\npanic=10\n' >> /conf/param.conf
+
+# Virtio disks and the connection to the phone are found while udev starts up.
+for module in dm_mod dm_crypt vmw_vsock_virtio_transport virtio_console; do
+  modprobe -q "$module"
+done
+
+# No way around it: without the key there is nothing to boot.
+until /usr/lib/vmdroid/vmdroid-disk "$way" /usr/lib/vmdroid/disk.sh; do
+  echo "vmdroid: the disk step failed, trying again"
+  sleep 5
+done
+udevadm settle --timeout=10
+exit 0

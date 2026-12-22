@@ -6,3 +6,5 @@ Things only a real phone can show; CI cannot check them.
 - [ ] Cancelling the prompt keeps the VM off.
 - [ ] After enrolling a new fingerprint, starting leads to the recovery screen.
 - [ ] A double tap on Start shows one prompt and the app stays responsive.
+- [ ] The guest gets the disk key over vsock (port 7003, only from the phone itself): the first start installs, the next one unlocks. CI uses a serial port in place of vsock.
+- [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
