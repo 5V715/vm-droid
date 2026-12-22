@@ -3,13 +3,13 @@ package dev.silas.vmdroid
 import android.Manifest
 import android.os.Bundle
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import dev.silas.vmdroid.avf.Setup
 import dev.silas.vmdroid.avf.SetupCheck
@@ -25,7 +25,7 @@ class UiState {
     var checks by mutableStateOf<List<SetupCheck>>(emptyList())
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     val ui = UiState()
     private val vm by lazy { vmDroid.vm }
 
