@@ -70,7 +70,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: glass-vm-guest
-          path: guest/out/glass-vm-guest.zip
+          name: vm-droid-guest
+          path: guest/out/vm-droid-guest.zip
           compression-level: 0
           retention-days: 5

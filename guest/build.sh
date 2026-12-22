@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds out/glass-vm-guest.zip. Run as root on an ARM64 Debian or Ubuntu.
+# Builds out/vm-droid-guest.zip. Run as root on an ARM64 Debian or Ubuntu.
 set -euo pipefail
 cd "$(dirname "$0")"
 out="$PWD/out"
@@ -25,8 +25,8 @@ install -m755 gltest/glassvm-gltest "$root/usr/local/bin/glassvm-gltest"
 chmod 755 "$root"/usr/local/bin/glassvm-*
 chmod 755 "$root/usr/local/bin/firefox-esr" "$root/usr/local/bin/chromium"
 chmod 440 "$root/etc/sudoers.d/glass"
-echo glass-vm > "$root/etc/hostname"
-printf '127.0.0.1 localhost\n127.0.1.1 glass-vm\n' > "$root/etc/hosts"
+echo vm-droid > "$root/etc/hostname"
+printf '127.0.0.1 localhost\n127.0.1.1 vm-droid\n' > "$root/etc/hosts"
 echo '/dev/vda / ext4 defaults,noatime,x-systemd.growfs 0 1' > "$root/etc/fstab"
 echo 'LANG=C.UTF-8' > "$root/etc/default/locale"
 : > "$root/etc/machine-id"
@@ -75,10 +75,10 @@ cp "$(ls "$root"/boot/initrd.img-* | sort -V | tail -1)" "$out/initrd.img"
 chroot "$root" dpkg-query -W > "$out/packages.list"
 
 # What is installed plus room to start with. The app grows it on the phone.
-rm -f "$out/rootfs.img" "$out/glass-vm-guest.zip"
+rm -f "$out/rootfs.img" "$out/vm-droid-guest.zip"
 used="$(du -sm --one-file-system "$root" | cut -f1)"
 echo "the system uses $used MiB"
 truncate -s "$((used * 115 / 100 + 1200))M" "$out/rootfs.img"
 mkfs.ext4 -q -m 1 -L glassvm -d "$root" "$out/rootfs.img"
-(cd "$out" && zip -6 glass-vm-guest.zip vmlinuz initrd.img rootfs.img)
+(cd "$out" && zip -6 vm-droid-guest.zip vmlinuz initrd.img rootfs.img)
 ls -lh "$out"
