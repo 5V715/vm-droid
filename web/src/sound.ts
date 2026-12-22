@@ -11,10 +11,16 @@ export class Sound {
 
   /** Null when the connection is gone. */
   play(stream: MediaStream | null) {
-    if (stream === this.player.srcObject) return;
-    this.player.srcObject = stream;
-    if (stream) this.start();
-    else this.set("none");
+    if (stream !== this.player.srcObject) {
+      this.player.srcObject = stream;
+      if (stream) this.start();
+    }
+    if (!stream && this.state !== "none") this.set("none");
+  }
+
+  /** There is nothing to play on this connection, and never will be. */
+  unsupported() {
+    this.set("unsupported");
   }
 
   /** To be called right in the handler of a click or a key: only then may the browser start the sound. */

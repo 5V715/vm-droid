@@ -52,6 +52,8 @@ export interface LinkEvents {
   channelOpen(): void;
   video(stream: MediaStream): void;
   sound(stream: MediaStream): void;
+  /** The phone answered, and will send no sound: the two have no codec for it in common. */
+  noSound(): void;
   /** The phone says why it cannot go on. */
   error(message: string): void;
   /** [opened] is whether the socket ever did; if not, the phone refused it or is not there. */
@@ -129,13 +131,18 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
       if (track.kind === "video") events.video(stream);
       else events.sound(stream);
     };
+    let audio: RTCRtpTransceiver | null = null;
     socket.onmessage = ({ data }) => {
       const signal = typeof data === "string" ? parseSignal(data) : null;
       if (done || !signal) return;
       // These run one after the other in the peer connection, in the order of the calls.
       if (signal.type === "answer") {
-        connection.setRemoteDescription({ type: "answer", sdp: signal.sdp })
-          .catch(() => fail("The phone's answer could not be used."));
+        connection.setRemoteDescription({ type: "answer", sdp: signal.sdp }).then(
+          () => {
+            if (!done && audio?.currentDirection !== "recvonly") events.noSound();
+          },
+          () => fail("The phone's answer could not be used."),
+        );
       } else if (signal.type === "candidate") {
         const { type: _, ...candidate } = signal;
         // One that does not work is one way less, not the end.
@@ -148,7 +155,7 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
     const video = connection.addTransceiver("video", { direction: "recvonly" });
     const codecs = preferH264(environment.videoCodecs());
     if (codecs) video.setCodecPreferences?.(codecs);
-    connection.addTransceiver("audio", { direction: "recvonly" });
+    audio = connection.addTransceiver("audio", { direction: "recvonly" });
     channel = connection.createDataChannel("control", { ordered: true });
     channel.binaryType = "arraybuffer";
     channel.onopen = () => {

@@ -12,6 +12,7 @@ export interface View {
   failed(message: string): void;
   video(stream: MediaStream | null): void;
   sound(stream: MediaStream | null): void;
+  noSound(): void;
 }
 
 /** The other windows of this browser, which share its session: a BroadcastChannel. */
@@ -112,6 +113,7 @@ export class Client {
         },
         video: (stream) => current() && this.view.video(stream),
         sound: (stream) => current() && this.view.sound(stream),
+        noSound: () => current() && this.view.noSound(),
         error: (message) => {
           if (!current()) return;
           this.stop();

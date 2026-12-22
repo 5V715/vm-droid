@@ -24,6 +24,7 @@ function client(others?: Others) {
       failed: (message) => shown.push(["failed", message]),
       video: () => {},
       sound: (stream) => sounds.push(stream),
+      noSound: () => sounds.push("no sound"),
     },
     () => state.visible,
     others,
@@ -205,5 +206,16 @@ test("the sound ends with the connection, and one from an earlier connection is 
   links[0]!.events.closed(true);
   expect(sounds.at(-1)).toBeNull();
   links[0]!.events.sound("late" as never);
+  expect(sounds.at(-1)).toBeNull();
+});
+
+test("no sound is shown for the connection it is about, and not after it", () => {
+  const { value, links, sounds } = client();
+  value.start();
+  links[0]!.events.opened();
+  links[0]!.events.noSound();
+  expect(sounds.at(-1)).toBe("no sound");
+  links[0]!.events.closed(true);
+  links[0]!.events.noSound();
   expect(sounds.at(-1)).toBeNull();
 });

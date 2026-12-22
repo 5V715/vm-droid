@@ -104,6 +104,7 @@ const client = new Client(
       if (stream) video.play().catch(() => {});
     },
     sound: (stream) => sound.play(stream),
+    noSound: () => sound.unsupported(),
   },
   () => document.visibilityState === "visible",
   typeof BroadcastChannel === "undefined" ? undefined : (new BroadcastChannel("vmdroid") as unknown as Others),

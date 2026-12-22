@@ -90,3 +90,15 @@ test("muting lasts across connections, and unmuting is a click that may start th
   expect(player.muted).toBe(false);
   expect(states.at(-1)).toBe("playing");
 });
+
+test("a connection without sound says so until it ends", async () => {
+  const { states, value } = sound();
+  value.unsupported();
+  value.gesture();
+  await settled();
+  expect(states).toEqual(["unsupported"]);
+  value.play(null);
+  expect(states).toEqual(["unsupported", "none"]);
+  value.play(null);
+  expect(states).toEqual(["unsupported", "none"]);
+});

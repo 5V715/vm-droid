@@ -28,6 +28,7 @@ class FakeChannel {
 
 class FakePeer {
   calls: unknown[] = [];
+  transceivers: Record<string, { currentDirection: string | null; setCodecPreferences(codecs: unknown): void }> = {};
   channel = new FakeChannel();
   connectionState = "new";
   closed = false;
@@ -36,7 +37,10 @@ class FakePeer {
   ontrack?: (event: unknown) => void;
   addTransceiver(kind: string, init: unknown) {
     this.calls.push(["transceiver", kind, init]);
-    return { setCodecPreferences: (codecs: unknown) => this.calls.push(["codecs", codecs]) };
+    return this.transceivers[kind] = {
+      currentDirection: null as string | null,
+      setCodecPreferences: (codecs: unknown) => this.calls.push(["codecs", codecs]),
+    };
   }
   createDataChannel(label: string, init: unknown) {
     this.calls.push(["channel", label, init]);
@@ -65,6 +69,7 @@ function open() {
     channelOpen: () => log.push("channelOpen"),
     video: () => log.push("video"),
     sound: () => log.push("sound"),
+    noSound: () => log.push("noSound"),
     error: (message) => log.push(["error", message]),
     closed: (opened) => log.push(["closed", opened]),
   };
@@ -208,4 +213,27 @@ test("Opus is asked for in stereo, once, and nothing else changes", () => {
   expect(askStereo(sdp("maxplaybackrate=48000;stereo=1;useinbandfec=1"))).toBe(sdp("maxplaybackrate=48000;stereo=1;useinbandfec=1"));
   expect(askStereo(sdp("sprop-stereo=1"))).toBe(sdp("sprop-stereo=1;stereo=1"));
   expect(askStereo("the offer")).toBe("the offer");
+});
+
+test("an answer without sound is reported, one with it is not", async () => {
+  for (const [direction, expected] of [["recvonly", ["opened"]], ["inactive", ["opened", "noSound"]], [null, ["opened", "noSound"]]] as const) {
+    const { socket, peer, log } = open();
+    socket.open();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(["opened"]);
+    peer.transceivers.audio!.currentDirection = direction;
+    socket.receive({ type: "answer", sdp: "the answer" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual(expected);
+  }
+});
+
+test("a connection closed while the answer is applied reports nothing", async () => {
+  const { socket, log, link } = open();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  socket.receive({ type: "answer", sdp: "the answer" });
+  link.close();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(log).toEqual(["opened"]);
 });
