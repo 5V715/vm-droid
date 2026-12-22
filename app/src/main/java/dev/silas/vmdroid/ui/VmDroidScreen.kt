@@ -33,8 +33,8 @@ import dev.silas.vmdroid.vm.VmState
 import dev.silas.vmdroid.vmDroid
 
 private val Colors = darkColorScheme(
-    primary = Color(0xFF7FE3D4),
-    onPrimary = Color(0xFF00201B),
+    primary = Color(0xFFFFB454),
+    onPrimary = Color(0xFF121726),
     secondaryContainer = Color(0xFF1F4A52),
     background = Color(0xFF07161B),
     surface = Color(0xFF07161B),

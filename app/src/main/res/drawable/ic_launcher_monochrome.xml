@@ -1,7 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Drawn on 108 units as designed, then shrunk so that a round mask does not cut the screen's corners. -->
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.89" android:scaleY="0.89">
+    <!-- Drawn on 108 units as designed. Its middle is at 56, so up by 2 (1.56 once shrunk), and shrunk into the
+         66 dp safe circle that every mask shows. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.78" android:scaleY="0.78"
+        android:translateY="-1.56">
         <!-- The screen around the phone, and its stand. -->
         <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:pathData="M28,30H80A6,6 0 0 1 86,36V66A6,6 0 0 1 80,72H28A6,6 0 0 1 22,66V36A6,6 0 0 1 28,30Z" />
         <path android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M44,82H64" />
