@@ -62,6 +62,19 @@ android {
     }
 }
 
+// The page the phone serves: web/ bundled into the assets (git-ignored), for every build of the app.
+val buildWeb by tasks.registering(Exec::class) {
+    val web = rootProject.layout.projectDirectory.dir("web")
+    workingDir = web.asFile
+    commandLine("sh", "-c", "npm ci --no-audit --no-fund && npm run build")
+    // test/ too: the build type-checks it.
+    inputs.dir(web.dir("src"))
+    inputs.dir(web.dir("test"))
+    inputs.files(web.file("package.json"), web.file("package-lock.json"), web.file("tsconfig.json"), web.file("build.mjs"))
+    outputs.dir(layout.projectDirectory.dir("src/main/assets/web"))
+}
+tasks.named("preBuild") { dependsOn(buildWeb) }
+
 // NIO only: Netty's native transports would add .so files to the APK, and none of them is needed.
 configurations.all {
     exclude(group = "io.netty", module = "netty-transport-native-epoll")

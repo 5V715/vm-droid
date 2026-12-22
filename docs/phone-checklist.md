@@ -24,3 +24,8 @@ Things only a real phone can show; CI cannot check them.
 - [ ] Closing the browser's tab with a key or a mouse button held down does not leave it held in Linux.
 - [ ] Dragging the browser window's edge for a few seconds ends with a desktop of the window's final size.
 - [ ] Reloading the page ten times leaves one stream and does not make the app's memory grow.
+- [ ] The page logs in on the phone's address in Chrome, Firefox and Safari; a wrong code and blocked logins show their messages.
+- [ ] With a German keyboard on Windows, AltGr+Q types @ in Linux; on macOS no key stays down after a Command shortcut.
+- [ ] Lock pointer works (relative movement), and leaving it with Esc brings the absolute pointer back; in full screen, Esc and Alt+Tab reach Linux where the browser locks the keyboard.
+- [ ] On a touch device: tap clicks, long press right-clicks, two fingers scroll in the expected direction, and the toolbar opens by touch.
+- [ ] The on-screen keyboard (Android and iOS) types words, umlauts and emoji, and Backspace and Enter work, also with word suggestions on.

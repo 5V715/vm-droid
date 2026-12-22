@@ -23,6 +23,13 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Test the page
+        run: npm --prefix web ci && npm --prefix web test
       - name: Test, lint and build
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
       - name: Native libraries support 16 KB pages
