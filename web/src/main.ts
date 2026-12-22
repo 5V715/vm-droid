@@ -1,0 +1,208 @@
+import { Client } from "./client";
+import { Input } from "./input";
+import { linuxCode } from "./keys";
+import { login, loginMessage, logout } from "./login";
+import { bindScreen } from "./screen";
+import { bindSoftKeys } from "./softkeys";
+import { describeStats, StatsMeter } from "./stats";
+import { openLink } from "./stream";
+import { bindToolbar } from "./toolbar";
+import { size, windowSize } from "./wire";
+
+const RESIZE_MS = 250;
+
+const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const video = element<HTMLVideoElement>("screen");
+const toolbarRoot = element("toolbar");
+const loginRoot = element("login");
+const form = loginRoot.querySelector("form")!;
+const codeField = element<HTMLInputElement>("code");
+const submit = form.querySelector("button")!;
+const message = element("login-message");
+const status = element("status");
+const statusText = element("status-text");
+const again = element<HTMLButtonElement>("again");
+const softKeys = element<HTMLInputElement>("softkeys");
+const fullscreenButton = element<HTMLButtonElement>("fullscreen");
+const lockButton = element<HTMLButtonElement>("lock");
+const keyboardButton = element<HTMLButtonElement>("keyboard");
+const statsText = element("stats");
+
+const input = new Input((frame) => client.send(frame));
+/** The size the phone was last told, on this channel. */
+let sentSize = "";
+
+function sendSize() {
+  const [width, height] = windowSize(innerWidth, innerHeight, devicePixelRatio);
+  if (`${width}x${height}` === sentSize) return;
+  // Each new size restarts Linux's display, so only changes are sent.
+  if (client.send(size(width, height))) sentSize = `${width}x${height}`;
+}
+
+/** The login, the status text or the desktop. */
+function show(view: "login" | "status" | "desktop", text = "") {
+  loginRoot.hidden = view !== "login";
+  status.hidden = view !== "status";
+  statusText.textContent = text;
+  again.hidden = true;
+  video.hidden = view === "login";
+  toolbarRoot.hidden = view === "login";
+  if (view !== "desktop") {
+    desktop.release();
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+  if (view === "login") {
+    toolbar.close();
+    softKeys.blur();
+    codeField.value = "";
+    codeField.focus();
+  }
+}
+
+const client = new Client(
+  (events) => openLink({
+    socket: () => new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/signal`),
+    peer: () => new RTCPeerConnection({ iceServers: [] }),
+    videoCodecs: () => RTCRtpReceiver.getCapabilities?.("video")?.codecs ?? [],
+  }, events),
+  () => fetch("/", { cache: "no-store" }).then(() => true, () => false),
+  {
+    connecting: (text) => show("status", text),
+    login: () => show("login"),
+    streaming: () => {
+      show("desktop");
+      video.focus();
+      sentSize = "";
+      sendSize();
+    },
+    failed: (text) => {
+      show("status", text);
+      again.hidden = false;
+    },
+    video: (stream) => {
+      video.srcObject = stream;
+      // Muted, so this is allowed without a click.
+      if (stream) video.play().catch(() => {});
+    },
+  },
+  () => document.visibilityState === "visible",
+);
+
+let statsTimer: ReturnType<typeof setInterval> | undefined;
+
+function watchStats(open: boolean) {
+  clearInterval(statsTimer);
+  if (!open) return;
+  const meter = new StatsMeter();
+  const update = async () => {
+    const report = await client.stats();
+    const entries: unknown[] = [];
+    report?.forEach((entry) => entries.push(entry));
+    statsText.textContent = describeStats(meter.update(entries));
+  };
+  statsText.textContent = "";
+  void update();
+  statsTimer = setInterval(update, 1000);
+}
+
+/** Back to the desktop after using the bar, unless the on-screen keyboard is in use. */
+function focusDesktop() {
+  if (document.activeElement !== softKeys) video.focus();
+}
+
+const toolbar = bindToolbar(toolbarRoot, {
+  combo(codes) {
+    input.tap(codes);
+    focusDesktop();
+  },
+  fullscreen() {
+    const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    change.catch(() => {});
+    focusDesktop();
+  },
+  lock() {
+    toolbar.close();
+    video.focus();
+    // Some browsers return a promise, which rejects if the lock is not given.
+    Promise.resolve(video.requestPointerLock()).catch(() => {});
+  },
+  keyboard() {
+    // Has to happen right in the click, or phones do not show the keyboard.
+    if (document.activeElement === softKeys) video.focus();
+    else softKeys.focus();
+  },
+  async logout() {
+    client.stop();
+    show("status", "Logging out");
+    const ended = await logout(fetch.bind(window));
+    show("login");
+    message.textContent = ended ? "" : "No connection to the phone, so the session there was not ended.";
+  },
+  opened: watchStats,
+});
+
+const desktop = bindScreen(video, input, () => toolbar.close());
+
+bindSoftKeys(softKeys, {
+  text: (text) => input.text(text),
+  backspace: () => input.tap([linuxCode("Backspace")!]),
+  enter: () => input.tap([linuxCode("Enter")!]),
+});
+softKeys.addEventListener("focus", () => keyboardButton.setAttribute("aria-pressed", "true"));
+softKeys.addEventListener("blur", () => keyboardButton.setAttribute("aria-pressed", "false"));
+
+// Buttons for what this browser cannot do are left out, as on an iPhone.
+fullscreenButton.hidden = !document.documentElement.requestFullscreen;
+lockButton.hidden = !video.requestPointerLock || !matchMedia("(any-pointer: fine)").matches;
+
+document.addEventListener("fullscreenchange", () => {
+  const full = document.fullscreenElement !== null;
+  fullscreenButton.setAttribute("aria-pressed", String(full));
+  // Keys such as Escape and Alt+Tab then reach the page. Not in every browser.
+  const keyboard = (navigator as { keyboard?: { lock?(): Promise<void>; unlock?(): void } }).keyboard;
+  if (full) keyboard?.lock?.().catch(() => {});
+  else keyboard?.unlock?.();
+});
+document.addEventListener("pointerlockchange", () => {
+  const locked = document.pointerLockElement === video;
+  input.setMode(locked ? "relative" : "absolute");
+  lockButton.setAttribute("aria-pressed", String(locked));
+});
+
+video.addEventListener("blur", desktop.release);
+window.addEventListener("blur", desktop.release);
+document.addEventListener("visibilitychange", () => {
+  desktop.release();
+  client.visibilityChanged();
+});
+window.addEventListener("pagehide", desktop.release);
+
+let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(sendSize, RESIZE_MS);
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  submit.disabled = true;
+  const result = await login(codeField.value, fetch.bind(window));
+  submit.disabled = false;
+  if (result === "ok") {
+    message.textContent = "";
+    client.start();
+  } else {
+    message.textContent = loginMessage(result);
+    codeField.select();
+  }
+});
+again.addEventListener("click", () => client.start());
+
+if (typeof RTCPeerConnection === "undefined") {
+  show("status", "This browser has no WebRTC, so it cannot show the desktop.");
+  toolbarRoot.hidden = true;
+  video.hidden = true;
+} else {
+  // Whether this browser is logged in shows only in whether the socket opens.
+  client.start();
+}
