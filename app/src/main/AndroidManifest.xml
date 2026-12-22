@@ -9,6 +9,10 @@
         tools:ignore="ProtectedPermissions" />
     <!-- Needed for the VM's network. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For the web server: to show its addresses and announce it on the local network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
