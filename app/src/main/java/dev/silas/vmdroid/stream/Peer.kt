@@ -39,6 +39,7 @@ class Peer(
     // The rest is only used on the thread.
     private var send: (String) -> Unit = {}
     private var complained = false
+    private var startProblem: String? = null
     private var engine: StreamEngine? = null
     private var connection: Connection? = null
 
@@ -110,10 +111,20 @@ class Peer(
             if (!engine.encoders.available) return fail("This phone offers no hardware H.264 encoder.")
             connection = Connection(engine, vm, bridge, handler, send, log, { mutableStats.value = it }, ::ended)
         } catch (e: RuntimeException) {
-            log("libwebrtc did not start: ${e.javaClass.simpleName}")
-            return fail("The phone could not start the video stream.")
+            return notStarted(e)
+        } catch (e: LinkageError) {
+            // Its native library does not load on this phone.
+            return notStarted(e)
         }
         connection?.accept(offer)
+    }
+
+    private fun notStarted(problem: Throwable) {
+        val line = "libwebrtc did not start: ${problem.javaClass.simpleName}: ${problem.message}"
+        // Once: the page may keep trying.
+        if (line != startProblem) log(line)
+        startProblem = line
+        fail(STREAM_NOT_STARTED)
     }
 
     private fun ended(ended: Connection, message: String?) {

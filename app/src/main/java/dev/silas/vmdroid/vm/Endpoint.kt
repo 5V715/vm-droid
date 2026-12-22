@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import dev.silas.vmdroid.stream.BrowserControl
+import dev.silas.vmdroid.stream.NoStream
 import dev.silas.vmdroid.stream.Peer
 import dev.silas.vmdroid.stream.StreamStats
 import dev.silas.vmdroid.web.Addresses
@@ -60,13 +61,24 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
         schedule = { delay, action -> main.postDelayed({ guarded("Late input for Linux", action) }, delay) },
         log = vm::log,
     )
-    private val peer = Peer(context, vm, control, vm::log)
+
+    /** Kept for [start], because the VM's start empties the log after this was made. */
+    private var peerProblem: String? = null
+
+    /** Null if it cannot even be made. The VM and the web server run without it. */
+    private val peer: Peer? = try {
+        Peer(context, vm, control, vm::log)
+    } catch (e: RuntimeException) {
+        noPeer(e)
+    } catch (e: LinkageError) {
+        noPeer(e)
+    }
     private val announcer = Announcer(context, vm::log)
 
     /** Only used on [worker]. */
     private var server: WebServer? = null
 
-    val stats: StateFlow<StreamStats?> get() = peer.stats
+    val stats: StateFlow<StreamStats?> = peer?.stats ?: MutableStateFlow(null)
 
     private val mutableView = MutableStateFlow(EndpointView())
     val view: StateFlow<EndpointView> = mutableView
@@ -79,6 +91,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
 
     /** Returns at once. How it went shows in [view]. */
     fun start() {
+        peerProblem?.let(vm::log)
         worker.execute(::startServer)
         // Every kind of network, a VPN too: the server listens on all of them.
         guarded("Watching the networks") {
@@ -96,10 +109,15 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
         }
     }
 
+    private fun noPeer(problem: Throwable): Peer? {
+        peerProblem = "libwebrtc did not start: ${problem.javaClass.simpleName}: ${problem.message}"
+        return null
+    }
+
     private fun startServer() {
         try {
             val certificate = certificate()
-            val server = WebServer(certificate, codes, sessions, ::asset, peer, vm::log)
+            val server = WebServer(certificate, codes, sessions, ::asset, peer ?: NoStream(), vm::log)
             server.start(PORT)
             this.server = server
             mutableView.update { it.copy(fingerprint = certificate.fingerprint) }
@@ -154,7 +172,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
         scope.cancel()
         worker.execute {
             // An encoder that hangs must not keep the port, nor the next run waiting.
-            val ended = finishesWithin(PEER_TIMEOUT_MS, "stream-end") { guarded("Ending the stream", peer::close) }
+            val ended = finishesWithin(PEER_TIMEOUT_MS, "stream-end") { guarded("Ending the stream") { peer?.close() } }
             if (!ended) vm.log("The stream did not end in time")
             guarded("Ending the web server") { server?.stop() }
             guarded("Ending the announcement", announcer::stop)

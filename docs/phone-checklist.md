@@ -62,6 +62,8 @@ browser on the same Wi-Fi.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".
 - [ ] The web server starts on the phone and a browser on the same network gets the page over HTTPS (Ktor, Netty and the certificate are only tested on a desktop JVM).
+- [ ] If the page says "The phone cannot start the video stream.", the app's Log has a line "libwebrtc did not start: …" (or
+      "libwebrtc failed: …") with the reason. Linux and the web server keep running.
 - [ ] The Linux desktop appears in the browser, also when nothing moves on it, and when the VM is started only after the browser connected.
 - [ ] After a restart of the VM the open page shows the new desktop.
 - [ ] The picture is sharp, not stretched and complete at the edges, also after the browser window changed its size (try 1920x1080 and an odd size).

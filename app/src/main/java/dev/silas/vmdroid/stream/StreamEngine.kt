@@ -32,6 +32,9 @@ internal class StreamEngine(context: Context, log: (String) -> Unit) : AutoClose
         } catch (e: RuntimeException) {
             egl.release()
             throw e
+        } catch (e: LinkageError) {
+            egl.release()
+            throw e
         }
     }
 

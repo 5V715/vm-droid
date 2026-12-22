@@ -208,6 +208,10 @@ internal class Connection(
             // Only the class: the message may quote what the browser sent.
             log("Browser connection failed: ${e.javaClass.simpleName}")
             if (!closed) onEnd(this, "The connection failed.")
+        } catch (e: LinkageError) {
+            // A part of libwebrtc that is first used here. Its message only names what is missing.
+            log("libwebrtc failed: ${e.javaClass.simpleName}: ${e.message}")
+            if (!closed) onEnd(this, STREAM_NOT_STARTED)
         }
     }
 
@@ -237,6 +241,8 @@ internal class Connection(
         try {
             action()
         } catch (e: RuntimeException) {
+            log("Closing the browser connection: ${e.javaClass.simpleName}")
+        } catch (e: LinkageError) {
             log("Closing the browser connection: ${e.javaClass.simpleName}")
         }
     }
