@@ -23,6 +23,7 @@ class FakeChannel {
   sent: Uint8Array[] = [];
   onopen?: () => void;
   onclose?: () => void;
+  onmessage?: (event: { data: unknown }) => void;
   send(data: Uint8Array) { this.sent.push(data); }
 }
 
@@ -67,6 +68,7 @@ function open() {
   const events: LinkEvents = {
     opened: () => log.push("opened"),
     channelOpen: () => log.push("channelOpen"),
+    message: (data) => log.push(["message", [...data]]),
     video: () => log.push("video"),
     sound: () => log.push("sound"),
     noSound: () => log.push("noSound"),
@@ -120,6 +122,9 @@ test("messages go out only while the channel is open", async () => {
   expect(log).toEqual(["opened", "channelOpen"]);
   expect(link.send(new Uint8Array([2]))).toBe(true);
   expect(peer.channel.sent).toEqual([new Uint8Array([2])]);
+  peer.channel.onmessage!({ data: new Uint8Array([21, 3]).buffer });
+  peer.channel.onmessage!({ data: "not binary" });
+  expect(log.splice(2)).toEqual([["message", [21, 3]]]);
 });
 
 test("a socket that never opens is reported as such, once", () => {

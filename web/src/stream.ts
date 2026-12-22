@@ -50,6 +50,8 @@ export interface LinkEvents {
   opened(): void;
   /** The data channel is open: there is no picture until the phone learns the window's size. */
   channelOpen(): void;
+  /** A message of the phone on the data channel. */
+  message(data: Uint8Array): void;
   video(stream: MediaStream): void;
   sound(stream: MediaStream): void;
   /** The phone answered, and will send no sound: the two have no codec for it in common. */
@@ -164,6 +166,9 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
       events.channelOpen();
     };
     channel.onclose = dropSoon;
+    channel.onmessage = ({ data }) => {
+      if (!done && data instanceof ArrayBuffer) events.message(new Uint8Array(data));
+    };
 
     const { type, sdp } = await connection.createOffer();
     const offer = { type, sdp: askStereo(sdp ?? "") };

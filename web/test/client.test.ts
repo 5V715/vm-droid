@@ -21,6 +21,7 @@ function client(others?: Others) {
       connecting: (text) => shown.push(["connecting", text]),
       login: () => shown.push(["login"]),
       streaming: () => shown.push(["streaming"]),
+      message: () => {},
       failed: (message) => shown.push(["failed", message]),
       video: () => {},
       sound: (stream) => sounds.push(stream),

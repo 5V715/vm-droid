@@ -6,6 +6,20 @@ export const TEXT = 2;
 export const ABS_INPUT = 9;
 export const SIZE = 30;
 
+// A clipboard text, to Linux and from it: in one message, or BEGIN with its u32 length, PARTs and END.
+export const CLIPBOARD = 6;
+export const GUEST_CLIPBOARD = 21;
+export const CLIPBOARD_BEGIN = 31;
+export const CLIPBOARD_PART = 32;
+export const CLIPBOARD_END = 33;
+export const GUEST_CLIPBOARD_BEGIN = 34;
+export const GUEST_CLIPBOARD_PART = 35;
+export const GUEST_CLIPBOARD_END = 36;
+
+/** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
+export const CLIPBOARD_LIMIT = 1024 * 1024;
+export const CLIPBOARD_PART_SIZE = 48 * 1024;
+
 export const EV_KEY = 1;
 export const EV_REL = 2;
 export const EV_ABS = 3;

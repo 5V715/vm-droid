@@ -1,4 +1,5 @@
 import { Client, type Others } from "./client";
+import { PageClipboard } from "./clipboard";
 import { Input } from "./input";
 import { linuxCode } from "./keys";
 import { login, loginMessage, logout } from "./login";
@@ -65,6 +66,7 @@ function show(view: "login" | "status" | "desktop", text = "") {
     if (document.pointerLockElement) document.exitPointerLock();
   }
   if (view === "login") {
+    clipboard.forget();
     toolbar.close();
     softKeys.blur();
     codeField.value = "";
@@ -75,6 +77,17 @@ function show(view: "login" | "status" | "desktop", text = "") {
 const sound = new Sound(element<HTMLAudioElement>("sound"), (state) => {
   soundHint.hidden = state !== "blocked";
   soundProblem.hidden = state !== "unsupported";
+});
+
+const clipboard = new PageClipboard({
+  send: (frame) => client.send(frame),
+  api: navigator.clipboard,
+  // Async, so that a browser without navigator.permissions only rejects.
+  permission: async () => navigator.permissions.query({ name: "clipboard-read" as PermissionName }),
+  active: () => onDesktop,
+  focused: () => document.hasFocus(),
+  linuxText: (text) => toolbar.linuxText(text),
+  denied: () => toolbar.clipboardDenied(),
 });
 
 const client = new Client(
@@ -92,7 +105,9 @@ const client = new Client(
       video.focus();
       sentSize = "";
       sendSize();
+      clipboard.connected();
     },
+    message: (data) => clipboard.receive(data),
     failed: (text) => {
       show("status", text);
       again.hidden = false;
@@ -166,10 +181,21 @@ const toolbar = bindToolbar(toolbarRoot, {
     show("login");
     message.textContent = ended ? "" : "No connection to the phone, so the session there was not ended.";
   },
+  copy() {
+    // Has to happen right in the click.
+    void clipboard.copy();
+    focusDesktop();
+  },
   opened: watchStats,
 });
 
-const desktop = bindScreen(video, input, { pressed: () => toolbar.close(), active: () => onDesktop });
+const desktop = bindScreen(video, input, {
+  pressed: () => {
+    toolbar.close();
+    void clipboard.sync();
+  },
+  active: () => onDesktop,
+}, clipboard);
 
 bindSoftKeys(softKeys, {
   text: (text) => input.text(text),
@@ -205,6 +231,7 @@ for (const type of ["pointerdown", "pointerup", "click", "keydown"]) {
 
 video.addEventListener("blur", desktop.release);
 window.addEventListener("blur", desktop.release);
+window.addEventListener("focus", () => void clipboard.focus());
 document.addEventListener("visibilitychange", () => {
   desktop.release();
   client.visibilityChanged();

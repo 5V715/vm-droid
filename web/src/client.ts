@@ -8,6 +8,7 @@ export interface View {
   connecting(text: string): void;
   login(): void;
   streaming(): void;
+  message(data: Uint8Array): void;
   /** Nothing more happens until the person asks for it. */
   failed(message: string): void;
   video(stream: MediaStream | null): void;
@@ -111,6 +112,7 @@ export class Client {
           this.retry.connected();
           this.view.streaming();
         },
+        message: (data) => current() && this.view.message(data),
         video: (stream) => current() && this.view.video(stream),
         sound: (stream) => current() && this.view.sound(stream),
         noSound: () => current() && this.view.noSound(),

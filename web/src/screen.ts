@@ -1,5 +1,6 @@
 // Keyboard, mouse and fingers on the picture, handed to Input.
 
+import { PageClipboard, pasteKeys } from "./clipboard";
 import { BTN_LEFT, BTN_RIGHT, Input, Position } from "./input";
 import { keyboard } from "./keyboard";
 import { mouse } from "./mouse";
@@ -16,8 +17,9 @@ export interface Page {
   active(): boolean;
 }
 
-export function bindScreen(video: HTMLVideoElement, input: Input, page: Page) {
-  const keys = keyboard(input, /Mac|iPhone|iPad/.test(navigator.userAgent));
+export function bindScreen(video: HTMLVideoElement, input: Input, page: Page, clipboard: PageClipboard) {
+  const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+  const keys = pasteKeys(keyboard(input, mac), clipboard, mac);
   const touches = new Touches();
   let longPress: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
@@ -102,8 +104,8 @@ export function bindScreen(video: HTMLVideoElement, input: Input, page: Page) {
   video.addEventListener("keydown", (event) => {
     // While something else is shown, Tab, F5 and the like are the browser's.
     if (!page.active()) return;
-    event.preventDefault();
-    keys.down(event);
+    if (!event.repeat) void clipboard.sync();
+    if (keys.down(event)) event.preventDefault();
   });
   video.addEventListener("keyup", (event) => {
     if (!page.active()) return;
@@ -111,11 +113,19 @@ export function bindScreen(video: HTMLVideoElement, input: Input, page: Page) {
     keys.up(event);
   });
 
+  document.addEventListener("paste", (event) => {
+    // A paste into the on-screen keyboard's field is typed by it.
+    if (!page.active() || event.target instanceof HTMLInputElement) return;
+    event.preventDefault();
+    keys.pasted(event.clipboardData?.getData("text/plain") ?? "");
+  });
+
   return {
     /** Lets go of everything, when the page loses the keyboard. */
     release() {
       clearTimeout(longPress);
       touches.reset();
+      keys.release();
       input.releaseAll();
     },
   };

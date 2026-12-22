@@ -13,12 +13,20 @@ export interface ToolbarActions {
   keyboard(): void;
   mute(): void;
   logout(): void;
+  /** The button that copies Linux's text to this computer. */
+  copy(): void;
   /** Whether it is open, for the statistics. */
   opened(open: boolean): void;
 }
 
+/** How much of Linux's text is shown, in characters. */
+const PREVIEW = 200;
+
 export interface Toolbar {
   close(): void;
+  /** Linux's last text to copy by hand, or null for none. */
+  linuxText(text: string | null): void;
+  clipboardDenied(): void;
 }
 
 export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar {
@@ -70,6 +78,17 @@ export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar
   find("#keyboard").addEventListener("click", actions.keyboard);
   find("#mute").addEventListener("click", actions.mute);
   find("#logout").addEventListener("click", actions.logout);
+  find("#copy").addEventListener("click", actions.copy);
 
-  return { close: () => show(false) };
+  return {
+    close: () => show(false),
+    linuxText(text) {
+      find("#clipboard").hidden = text === null;
+      // By characters, so that none is cut in half. Never as HTML: it is whatever Linux had.
+      find("#clipboard-text").textContent = Array.from((text ?? "").slice(0, 2 * PREVIEW)).slice(0, PREVIEW).join("");
+    },
+    clipboardDenied() {
+      find("#clipboard-denied").hidden = false;
+    },
+  };
 }

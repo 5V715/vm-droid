@@ -13,7 +13,9 @@ export interface KeyPress {
 
 const codes = (...names: string[]) => names.map((name) => linuxCode(name)!);
 const CONTROL_LEFT = linuxCode("ControlLeft")!;
+const CONTROL_RIGHT = linuxCode("ControlRight")!;
 const CAPS_LOCK = linuxCode("CapsLock")!;
+const KEY_V = linuxCode("KeyV")!;
 const META = codes("MetaLeft", "MetaRight");
 const MODIFIERS = codes("ControlLeft", "ControlRight", "ShiftLeft", "ShiftRight", "AltLeft", "AltRight",
   "MetaLeft", "MetaRight");
@@ -31,6 +33,20 @@ export function keyboard(input: Input, mac: boolean) {
   };
 
   return {
+    /** Ctrl+V in Linux, with [code] as the key that is V, whatever else is or is not held. */
+    paste(code = KEY_V) {
+      const control = !input.holds(CONTROL_LEFT) && !input.holds(CONTROL_RIGHT);
+      const command = META.filter((meta) => input.holds(meta));
+      // Before Command goes, so that Linux does not take that for a tap of Super.
+      if (control) input.keyDown(CONTROL_LEFT);
+      for (const meta of command) input.keyUp(meta);
+      input.keyUp(code);
+      press(code);
+      if (control) input.keyUp(CONTROL_LEFT);
+      // Still held by the hand.
+      for (const meta of command) input.keyDown(meta);
+    },
+
     down(event: KeyPress) {
       const code = linuxCode(event.code);
       // Linux repeats held keys itself.
