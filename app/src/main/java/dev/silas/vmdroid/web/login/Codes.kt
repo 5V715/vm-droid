@@ -26,7 +26,13 @@ class Codes(private val random: SecureRandom, private val now: () -> Long) {
     val current: StateFlow<CodeView> = state.asStateFlow()
 
     /** Spaces in [typed] are ignored. The attempt that causes the block still answers [CodeAnswer.Wrong]. */
-    fun check(typed: String): CodeAnswer = synchronized(this) {
+    fun check(typed: String): CodeAnswer {
+        // It comes from the browser at any length, so it is not worked through, let alone under the lock.
+        if (typed.length > MAX_TYPED) return CodeAnswer.Malformed
+        return checkShort(typed)
+    }
+
+    private fun checkShort(typed: String): CodeAnswer = synchronized(this) {
         if (state.value.blocked) return CodeAnswer.Blocked
         val digits = typed.replace(" ", "")
         if (digits.length != DIGITS || digits.any { it !in '0'..'9' }) return CodeAnswer.Malformed
@@ -76,6 +82,7 @@ class Codes(private val random: SecureRandom, private val now: () -> Long) {
 
     private companion object {
         const val DIGITS = 6
+        const val MAX_TYPED = 32
         const val LIFETIME_MS = 60_000L
         const val MAX_WRONG_PER_CODE = 3
         const val MAX_WRONG_IN_ROW = 10

@@ -126,4 +126,18 @@ class CodesTest {
         assertFalse(codes.current.value.blocked)
         assertEquals(CodeAnswer.Accepted, codes.check(" ${first.chunked(2).joinToString(" ")} "))
     }
+
+    @Test
+    fun hugeInputIsMalformedWithoutCounting() {
+        val first = code
+        // Right but for its length, so only the length can reject it.
+        val padded = first + " ".repeat(27)
+        repeat(20) {
+            assertEquals(CodeAnswer.Malformed, codes.check(padded))
+            assertEquals(CodeAnswer.Malformed, codes.check("1".repeat(1_000_000)))
+        }
+        assertEquals(first, code)
+        assertFalse(codes.current.value.blocked)
+        assertEquals(CodeAnswer.Accepted, codes.check(first + " ".repeat(26)))
+    }
 }

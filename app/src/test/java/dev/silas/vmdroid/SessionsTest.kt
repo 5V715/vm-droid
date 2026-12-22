@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.SecureRandom
@@ -38,13 +39,13 @@ class SessionsTest {
     @Test
     fun currentShowsTheSession() {
         assertNull(sessions.current.value)
-        open()
+        val token = open()
         sessions.current.value!!.let {
             assertEquals("Firefox", it.browser)
             assertEquals("192.168.1.2", it.address)
             assertFalse(it.connected)
         }
-        sessions.setConnected(true)
+        assertTrue(sessions.setConnected(token, true))
         assertTrue(sessions.current.value!!.connected)
     }
 
@@ -56,21 +57,21 @@ class SessionsTest {
         assertEquals(1, ended)
         assertNull(sessions.current.value)
         assertFalse(sessions.valid(token))
-        sessions.setConnected(true)
+        assertFalse(sessions.setConnected(token, true))
         assertNull(sessions.current.value)
     }
 
     @Test
     fun idleSessionEndsAfterThirtyMinutes() {
         val token = open()
-        sessions.setConnected(true)
+        sessions.setConnected(token, true)
         time = 100 * minute
         sessions.tick()
         assertTrue(sessions.valid(token))
 
-        sessions.setConnected(false)
+        sessions.setConnected(token, false)
         time += 20 * minute
-        sessions.setConnected(false) // Hearing it again does not restart the wait.
+        assertTrue(sessions.setConnected(token, false)) // Hearing it again does not restart the wait.
         time += 10 * minute - 1
         sessions.tick()
         assertTrue(sessions.valid(token))
@@ -100,25 +101,81 @@ class SessionsTest {
         assertNull(sessions.current.value)
         assertEquals(1, ended)
 
-        open()
+        val second = open()
         time += 30 * minute
-        sessions.setConnected(true)
+        assertFalse(sessions.setConnected(second, true))
         assertNull(sessions.current.value)
         assertEquals(2, ended)
     }
 
     @Test
-    fun onEndRunsOutsideTheLock() {
+    fun replacedBrowsersDisconnectDoesNotTouchTheNewSession() {
+        val old = open()
+        sessions.setConnected(old, true)
+        val token = open()
+        assertTrue(sessions.setConnected(token, true))
+        val view = sessions.current.value
+
+        assertFalse(sessions.setConnected(old, false))
+        assertSame(view, sessions.current.value)
+        time = 100 * minute
+        assertTrue(sessions.valid(token))
+    }
+
+    @Test
+    fun replacedBrowsersConnectDoesNotKeepTheNewSessionAlive() {
+        val old = open()
+        val token = open()
+        val view = sessions.current.value
+
+        assertFalse(sessions.setConnected(old, true))
+        assertSame(view, sessions.current.value)
+        time = 30 * minute
+        assertFalse(sessions.valid(token))
+    }
+
+    /** Runs [endSession] and checks that another thread gets the lock while [Sessions.onEnd] runs. */
+    private fun assertOnEndRunsOutsideTheLock(endSession: () -> Unit) {
+        var calls = 0
         var seenByAnotherThread = false
         sessions.onEnd = {
-            val other = Thread { sessions.valid("x") }
+            calls++
+            val other = Thread { sessions.end() }
+            // Ending again from here would recurse.
+            sessions.onEnd = {}
             other.start()
             other.join(5_000)
             seenByAnotherThread = !other.isAlive
         }
-        open()
-        sessions.end()
+        endSession()
+        assertEquals(1, calls)
         assertTrue(seenByAnotherThread)
+    }
+
+    @Test
+    fun onEndRunsOutsideTheLockAfterEnd() {
+        open()
+        assertOnEndRunsOutsideTheLock { sessions.end() }
+    }
+
+    @Test
+    fun onEndRunsOutsideTheLockWhenASessionIsReplaced() {
+        open()
+        assertOnEndRunsOutsideTheLock { open() }
+    }
+
+    @Test
+    fun onEndRunsOutsideTheLockWhenTickExpiresASession() {
+        open()
+        time = 30 * minute
+        assertOnEndRunsOutsideTheLock { sessions.tick() }
+    }
+
+    @Test
+    fun onEndRunsOutsideTheLockWhenValidExpiresASession() {
+        val token = open()
+        time = 30 * minute
+        assertOnEndRunsOutsideTheLock { sessions.valid(token) }
     }
 
     @Test

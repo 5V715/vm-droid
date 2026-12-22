@@ -47,22 +47,26 @@ class Sessions(private val random: SecureRandom, private val now: () -> Long) {
     fun valid(token: String?): Boolean {
         tick()
         if (token == null) return false
-        return synchronized(this) {
-            val expected = session?.token
-            expected != null && MessageDigest.isEqual(token.toByteArray(), expected)
-        }
+        return synchronized(this) { matching(token) != null }
     }
 
-    /** Whether the session's browser is connected; while it is not, the session is idle. */
-    fun setConnected(connected: Boolean) {
+    /**
+     * Whether the session's browser is connected; while it is not, the session is idle. Returns
+     * false, changing nothing, unless [token] is the current session's: a replaced browser's late
+     * connect or disconnect must not touch the new one.
+     */
+    fun setConnected(token: String, connected: Boolean): Boolean {
         // A browser that comes back too late must not revive the session.
         tick()
-        synchronized(this) {
-            val session = session ?: return
-            val view = state.value ?: return
-            if (view.connected == connected) return
-            if (!connected) session.idleSince = now()
-            state.value = SessionView(view.browser, view.address, connected)
+        return synchronized(this) {
+            val session = matching(token)
+            val view = state.value
+            if (session == null || view == null) return false
+            if (view.connected != connected) {
+                if (!connected) session.idleSince = now()
+                state.value = SessionView(view.browser, view.address, connected)
+            }
+            true
         }
     }
 
@@ -79,6 +83,10 @@ class Sessions(private val random: SecureRandom, private val now: () -> Long) {
         }
         if (expired) onEnd()
     }
+
+    /** Call with the lock held. The session, if [token] is its token. */
+    private fun matching(token: String): Session? =
+        session?.takeIf { MessageDigest.isEqual(token.toByteArray(), it.token) }
 
     /** Call with the lock held. Whether there was a session. */
     private fun remove(): Boolean {
