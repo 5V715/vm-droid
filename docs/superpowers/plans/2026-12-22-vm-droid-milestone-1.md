@@ -6,7 +6,7 @@
 
 **Architecture:** the app and guest start as a copy of glass-vm. The guest gains an early-boot step that installs onto and unlocks a LUKS data disk with a key the app sends over vsock. The app replaces the external display with an HTTPS server (login, signalling, static page) and a WebRTC peer that encodes the existing shared framebuffer in hardware and bridges a data channel to the existing control link.
 
-**Tech Stack:** Kotlin, Jetpack Compose, AVF by reflection (from glass-vm), androidx.biometric, Android Keystore, Ktor server (Netty engine) with BouncyCastle for the self-signed certificate, libwebrtc (`io.getstream:stream-webrtc-android`), TypeScript + esbuild + vitest for the page, Debian 13 guest with cryptsetup, Python tests in QEMU.
+**Tech Stack:** Kotlin, Jetpack Compose, AVF by reflection (from glass-vm), androidx.biometric, Android Keystore, Ktor server (Netty engine) with BouncyCastle for the self-signed certificate, libwebrtc (`io.github.webrtc-sdk:android`), TypeScript + esbuild + vitest for the page, Debian 13 guest with cryptsetup, Python tests in QEMU.
 
 **Spec:** `docs/superpowers/specs/2026-12-22-vm-droid-design.md`. glass-vm's own design (linked there) explains everything that is copied.
 

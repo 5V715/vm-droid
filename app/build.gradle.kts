@@ -92,7 +92,7 @@ dependencies {
     implementation("io.netty:netty-transport-classes-kqueue")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     // The screen and input to the browser: libwebrtc, whose video encoders are the phone's own.
-    implementation("io.getstream:stream-webrtc-android:1.3.10")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     testImplementation("junit:junit:4.13.2")
     // Android's own copy is only a stub in unit tests.
     testImplementation("org.json:json:20250517")
