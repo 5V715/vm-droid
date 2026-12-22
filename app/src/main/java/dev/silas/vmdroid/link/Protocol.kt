@@ -4,11 +4,12 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 
-/** Wire format shared with guest/agent/glassvm_agent.py. */
+/** Wire format shared with guest/agent/glassvm_agent.py and, for the disk, guest/disk/vmdroid-disk.c. */
 object Protocol {
     const val CONTROL_PORT = 7000L
     const val AUDIO_PORT = 7001L
     const val FILES_PORT = 7002L
+    const val DISK_PORT = 7003L
     const val MAX_MESSAGE = 8 * 1024 * 1024
 
     const val INPUT = 1
@@ -42,12 +43,30 @@ object Protocol {
     const val FILE_REQUEST = 19
     const val FILE_REPLY = 20
 
+    /** On the disk port, before Linux itself starts. The guest says "blank" or "locked". */
+    const val DISK_STATE = 24
+
+    /** Install on a blank disk: u16 length and disk key, u16 length and recovery key. */
+    const val DISK_FORMAT = 25
+
+    /** The disk key. */
+    const val DISK_UNLOCK = 26
+
+    /** u8 percent of an install or update. */
+    const val DISK_PROGRESS = 27
+
+    /** Empty when the disk is open, otherwise why it is not. */
+    const val DISK_RESULT = 28
+
+    /** u16 length and recovery key, u16 length and new disk key, which may be empty. */
+    const val DISK_RECOVER = 29
+
     class Message(val type: Int, val payload: ByteArray)
 
-    fun read(input: DataInputStream): Message {
+    fun read(input: DataInputStream, limit: Int = MAX_MESSAGE): Message {
         val type = input.readUnsignedByte()
         val length = input.readInt()
-        if (length !in 0..MAX_MESSAGE) throw IOException("bad message length $length")
+        if (length !in 0..limit) throw IOException("bad message length $length")
         return Message(type, ByteArray(length).also(input::readFully))
     }
 

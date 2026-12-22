@@ -49,17 +49,26 @@ class CancellableInput(private val descriptor: FileDescriptor) : InputStream() {
     }
 }
 
-/** Both directions of a vsock connection. */
-class VsockStream(private val descriptor: ParcelFileDescriptor) : Closeable {
-    private val source = CancellableInput(descriptor.fileDescriptor)
-    val input = DataInputStream(source.buffered(64 * 1024))
-
-    val output: OutputStream = FileOutputStream(descriptor.fileDescriptor)
+/** Both directions of a connection to the guest. */
+interface LinkStream : Closeable {
+    val input: DataInputStream
+    val output: OutputStream
 
     /** Safe from any thread. The reading thread then fails and calls [close]. */
-    fun cancel() = source.cancel()
+    fun cancel()
 
     /** Only once no thread reads any more. */
+    override fun close()
+}
+
+class VsockStream(private val descriptor: ParcelFileDescriptor) : LinkStream {
+    private val source = CancellableInput(descriptor.fileDescriptor)
+    override val input = DataInputStream(source.buffered(64 * 1024))
+
+    override val output: OutputStream = FileOutputStream(descriptor.fileDescriptor)
+
+    override fun cancel() = source.cancel()
+
     override fun close() {
         runCatching { descriptor.close() }
     }
