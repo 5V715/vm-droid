@@ -1,7 +1,8 @@
-import { Client } from "./client";
+import { Client, type Others } from "./client";
 import { Input } from "./input";
 import { linuxCode } from "./keys";
 import { login, loginMessage, logout } from "./login";
+import { withTimeout } from "./request";
 import { bindScreen } from "./screen";
 import { bindSoftKeys } from "./softkeys";
 import { describeStats, StatsMeter } from "./stats";
@@ -10,6 +11,7 @@ import { bindToolbar } from "./toolbar";
 import { size, windowSize } from "./wire";
 
 const RESIZE_MS = 250;
+const REQUEST_MS = 5000;
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = element<HTMLVideoElement>("screen");
@@ -27,6 +29,10 @@ const fullscreenButton = element<HTMLButtonElement>("fullscreen");
 const lockButton = element<HTMLButtonElement>("lock");
 const keyboardButton = element<HTMLButtonElement>("keyboard");
 const statsText = element("stats");
+
+const request = withTimeout((url, init) => fetch(url, init), REQUEST_MS);
+/** Whether the desktop is shown, not the login or a message. */
+let onDesktop = false;
 
 const input = new Input((frame) => client.send(frame));
 /** The size the phone was last told, on this channel. */
@@ -47,7 +53,10 @@ function show(view: "login" | "status" | "desktop", text = "") {
   again.hidden = true;
   video.hidden = view === "login";
   toolbarRoot.hidden = view === "login";
-  if (view !== "desktop") {
+  onDesktop = view === "desktop";
+  if (!onDesktop) {
+    // Or the hidden-behind-a-message desktop would still swallow Tab and F5.
+    video.blur();
     desktop.release();
     if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -65,7 +74,7 @@ const client = new Client(
     peer: () => new RTCPeerConnection({ iceServers: [] }),
     videoCodecs: () => RTCRtpReceiver.getCapabilities?.("video")?.codecs ?? [],
   }, events),
-  () => fetch("/", { cache: "no-store" }).then(() => true, () => false),
+  () => request("/", { cache: "no-store" }).then(() => true, () => false),
   {
     connecting: (text) => show("status", text),
     login: () => show("login"),
@@ -78,6 +87,7 @@ const client = new Client(
     failed: (text) => {
       show("status", text);
       again.hidden = false;
+      again.focus();
     },
     video: (stream) => {
       video.srcObject = stream;
@@ -86,6 +96,7 @@ const client = new Client(
     },
   },
   () => document.visibilityState === "visible",
+  typeof BroadcastChannel === "undefined" ? undefined : (new BroadcastChannel("vmdroid") as unknown as Others),
 );
 
 let statsTimer: ReturnType<typeof setInterval> | undefined;
@@ -107,7 +118,7 @@ function watchStats(open: boolean) {
 
 /** Back to the desktop after using the bar, unless the on-screen keyboard is in use. */
 function focusDesktop() {
-  if (document.activeElement !== softKeys) video.focus();
+  if (onDesktop && document.activeElement !== softKeys) video.focus();
 }
 
 const toolbar = bindToolbar(toolbarRoot, {
@@ -121,6 +132,7 @@ const toolbar = bindToolbar(toolbarRoot, {
     focusDesktop();
   },
   lock() {
+    if (!onDesktop) return;
     toolbar.close();
     video.focus();
     // Some browsers return a promise, which rejects if the lock is not given.
@@ -128,20 +140,21 @@ const toolbar = bindToolbar(toolbarRoot, {
   },
   keyboard() {
     // Has to happen right in the click, or phones do not show the keyboard.
-    if (document.activeElement === softKeys) video.focus();
+    if (document.activeElement === softKeys) softKeys.blur();
     else softKeys.focus();
+    focusDesktop();
   },
   async logout() {
     client.stop();
     show("status", "Logging out");
-    const ended = await logout(fetch.bind(window));
+    const ended = await logout(request);
     show("login");
     message.textContent = ended ? "" : "No connection to the phone, so the session there was not ended.";
   },
   opened: watchStats,
 });
 
-const desktop = bindScreen(video, input, () => toolbar.close());
+const desktop = bindScreen(video, input, { pressed: () => toolbar.close(), active: () => onDesktop });
 
 bindSoftKeys(softKeys, {
   text: (text) => input.text(text),
@@ -186,7 +199,7 @@ window.addEventListener("resize", () => {
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   submit.disabled = true;
-  const result = await login(codeField.value, fetch.bind(window));
+  const result = await login(codeField.value, request);
   submit.disabled = false;
   if (result === "ok") {
     message.textContent = "";

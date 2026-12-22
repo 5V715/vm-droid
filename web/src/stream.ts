@@ -36,6 +36,8 @@ export function preferH264(codecs: RTCRtpCodec[]): RTCRtpCodec[] | null {
 }
 
 export interface LinkEvents {
+  /** The phone took the socket, and so this is now its browser. */
+  opened(): void;
   /** The data channel is open: there is no picture until the phone learns the window's size. */
   channelOpen(): void;
   video(stream: MediaStream): void;
@@ -65,6 +67,7 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
   let opened = false;
   let done = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
+  /** From the start: in a network that drops everything, the socket neither opens nor closes. */
   let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
   const close = () => {
@@ -152,11 +155,12 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
   socket.onopen = () => {
     if (done) return;
     opened = true;
-    connectTimer = setTimeout(drop, CONNECT_MS);
+    events.opened();
     start().catch(() => fail("This browser could not set up the video connection."));
   };
   // An error message sent right before the close has been handled by then.
   socket.onclose = drop;
+  connectTimer = setTimeout(drop, CONNECT_MS);
 
   return {
     send(message) {

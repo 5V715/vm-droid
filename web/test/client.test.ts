@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Client } from "../src/client";
+import { Client, type Others } from "../src/client";
 import type { LinkEvents } from "../src/stream";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function client() {
+function client(others?: Others) {
   const state = { visible: true, reachable: true };
   const links: { events: LinkEvents; closed: boolean }[] = [];
   const shown: unknown[] = [];
@@ -24,6 +24,7 @@ function client() {
       video: () => {},
     },
     () => state.visible,
+    others,
   );
   return { value, links, shown, state };
 }
@@ -32,9 +33,113 @@ test("a refused socket while the phone answers shows the login", async () => {
   const { value, links, shown } = client();
   value.start();
   links[0]!.events.closed(false);
+  await vi.advanceTimersByTimeAsync(0);
+  // Once more, at once: the network may only just have come back.
+  expect(links.length).toBe(2);
+  expect(shown).toEqual([["connecting", "Connecting"]]);
+  links[1]!.events.closed(false);
   await vi.advanceTimersByTimeAsync(60000);
   expect(shown).toEqual([["connecting", "Connecting"], ["login"]]);
-  expect(links.length).toBe(1);
+  expect(links.length).toBe(2);
+});
+
+test("a network that returns between the socket and the question does not ask for a code", async () => {
+  const { value, links, shown } = client();
+  value.start();
+  // The socket failed without a network, but by the time the phone is asked, it is back: it answers.
+  links[0]!.events.closed(false);
+  await vi.advanceTimersByTimeAsync(0);
+  links[1]!.events.opened();
+  links[1]!.events.channelOpen();
+  expect(shown.map((entry) => (entry as string[])[0])).toEqual(["connecting", "streaming"]);
+  // And the next drop gets its second look again.
+  links[1]!.events.closed(true);
+  await vi.advanceTimersByTimeAsync(1000);
+  links[2]!.events.closed(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(links.length).toBe(4);
+  expect(shown.map((entry) => (entry as string[])[0])).not.toContain("login");
+});
+
+test("a connection that never came up is not called lost", async () => {
+  const { value, links, shown } = client();
+  value.start();
+  links[0]!.events.opened();
+  links[0]!.events.closed(true);
+  expect(shown.at(-1)).toEqual(["connecting", "Could not connect to the phone. Trying again."]);
+  await vi.advanceTimersByTimeAsync(1000);
+  links[1]!.events.channelOpen();
+  links[1]!.events.closed(true);
+  expect(shown.at(-1)).toEqual(["connecting", "Connection lost. Trying again."]);
+});
+
+/** Two windows' ends of a BroadcastChannel, which does not hear itself. */
+function channels() {
+  const make = (): Others => ({ postMessage: () => {}, onmessage: null });
+  const one = make();
+  const two = make();
+  const queue: (() => void)[] = [];
+  one.postMessage = (data) => queue.push(() => two.onmessage?.({ data }));
+  two.postMessage = (data) => queue.push(() => one.onmessage?.({ data }));
+  return { one, two, deliver: () => queue.splice(0).forEach((send) => send()) };
+}
+
+const elsewhere = ["failed", "Opened in another window"];
+
+test("a window that connects takes over, and the other stops until asked", async () => {
+  const { one, two, deliver } = channels();
+  const first = client(one);
+  const second = client(two);
+  first.value.start();
+  first.links[0]!.events.opened();
+  deliver();
+  vi.advanceTimersByTime(10);
+  second.value.start();
+  second.links[0]!.events.opened();
+  // The phone closes the first window's socket before the message arrives.
+  first.links[0]!.events.closed(true);
+  deliver();
+  await vi.advanceTimersByTimeAsync(60000);
+  expect(first.links.length).toBe(1);
+  expect(first.shown.at(-1)).toEqual(elsewhere);
+  expect(second.shown).not.toContainEqual(elsewhere);
+
+  first.value.start();
+  first.links[1]!.events.opened();
+  deliver();
+  expect(second.shown.at(-1)).toEqual(elsewhere);
+  expect(second.links[0]!.closed).toBe(true);
+  expect(first.links[1]!.closed).toBe(false);
+});
+
+test("of two windows that connect at the same moment one stays", () => {
+  const { one, two, deliver } = channels();
+  const first = client(one);
+  const second = client(two);
+  first.value.start();
+  second.value.start();
+  first.links[0]!.events.opened();
+  vi.advanceTimersByTime(10);
+  second.links[0]!.events.opened();
+  deliver();
+  expect(first.shown.at(-1)).toEqual(elsewhere);
+  expect(second.shown).not.toContainEqual(elsewhere);
+  expect(second.links[0]!.closed).toBe(false);
+});
+
+test("a window that shows the login is not told about others", async () => {
+  const { one, two, deliver } = channels();
+  const first = client(one);
+  const second = client(two);
+  first.value.start();
+  first.links[0]!.events.closed(false);
+  await vi.advanceTimersByTimeAsync(0);
+  first.links[1]!.events.closed(false);
+  await vi.advanceTimersByTimeAsync(0);
+  second.value.start();
+  second.links[0]!.events.opened();
+  deliver();
+  expect(first.shown.at(-1)).toEqual(["login"]);
 });
 
 test("an unreachable phone is tried again", async () => {

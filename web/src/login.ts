@@ -1,8 +1,8 @@
 // Logging in with the one-time code, and out again.
 
-export type LoginResult = "ok" | "wrong" | "blocked" | "malformed" | "refused" | "offline";
+import type { Fetch } from "./request";
 
-type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+export type LoginResult = "ok" | "wrong" | "blocked" | "malformed" | "refused" | "offline";
 
 export async function login(code: string, request: Fetch): Promise<LoginResult> {
   try {

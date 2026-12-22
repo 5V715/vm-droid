@@ -48,8 +48,10 @@ const LINES_PER_NOTCH = 3;
 const PAGE_NOTCHES = 3;
 
 /** [horizontal, vertical] for Linux, where up is positive, from a WheelEvent, where down is. */
-export function wheelUnits(deltaX: number, deltaY: number, deltaMode: number): [number, number] {
-  const notches = deltaMode === 1 ? 1 / LINES_PER_NOTCH : deltaMode === 2 ? PAGE_NOTCHES : 1 / PIXELS_PER_NOTCH;
+export function wheelUnits(event: { deltaX: number; deltaY: number; deltaMode: number }): [number, number] {
+  // Before the deltas: Firefox gives lines only to who asks for the unit first, and pixels to others.
+  const mode = event.deltaMode;
+  const notches = mode === 1 ? 1 / LINES_PER_NOTCH : mode === 2 ? PAGE_NOTCHES : 1 / PIXELS_PER_NOTCH;
   // 0 - y, not -y, which would make a negative zero.
-  return [deltaX * notches * 120, 0 - deltaY * notches * 120];
+  return [event.deltaX * notches * 120, 0 - event.deltaY * notches * 120];
 }

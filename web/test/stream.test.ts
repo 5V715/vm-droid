@@ -61,6 +61,7 @@ function open() {
   const peer = new FakePeer();
   const log: unknown[] = [];
   const events: LinkEvents = {
+    opened: () => log.push("opened"),
     channelOpen: () => log.push("channelOpen"),
     video: () => log.push("video"),
     error: (message) => log.push(["error", message]),
@@ -110,7 +111,7 @@ test("messages go out only while the channel is open", async () => {
   expect(link.send(new Uint8Array([1]))).toBe(false);
   peer.channel.readyState = "open";
   peer.channel.onopen!();
-  expect(log).toEqual(["channelOpen"]);
+  expect(log).toEqual(["opened", "channelOpen"]);
   expect(link.send(new Uint8Array([2]))).toBe(true);
   expect(peer.channel.sent).toEqual([new Uint8Array([2])]);
 });
@@ -130,7 +131,7 @@ test("the phone's error wins over the channel closing a moment earlier", async (
   peer.channel.onclose!();
   socket.receive({ type: "error", message: "The connection failed." });
   vi.advanceTimersByTime(60000);
-  expect(log).toEqual([["error", "The connection failed."]]);
+  expect(log).toEqual(["opened", ["error", "The connection failed."]]);
   expect(peer.closed && socket.closed).toBe(true);
 });
 
@@ -141,7 +142,7 @@ test("a failed peer connection closes everything and is reported", async () => {
   peer.connectionState = "failed";
   peer.onconnectionstatechange!();
   vi.advanceTimersByTime(500);
-  expect(log).toEqual([["closed", true]]);
+  expect(log).toEqual(["opened", ["closed", true]]);
   expect(peer.closed && socket.closed).toBe(true);
 });
 
@@ -149,7 +150,16 @@ test("a connection that never comes up is given up", async () => {
   const { socket, log } = open();
   socket.open();
   await vi.advanceTimersByTimeAsync(20000);
-  expect(log).toEqual([["closed", true]]);
+  expect(log).toEqual(["opened", ["closed", true]]);
+});
+
+test("a socket that neither opens nor closes is given up", () => {
+  const { socket, log } = open();
+  vi.advanceTimersByTime(14999);
+  expect(log).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(log).toEqual([["closed", false]]);
+  expect(socket.closed).toBe(true);
 });
 
 test("after close nothing is reported any more", async () => {
@@ -159,7 +169,7 @@ test("after close nothing is reported any more", async () => {
   link.close();
   socket.onclose!();
   vi.advanceTimersByTime(60000);
-  expect(log).toEqual([]);
+  expect(log).toEqual(["opened"]);
   expect(peer.closed && socket.closed).toBe(true);
 });
 

@@ -150,9 +150,10 @@ export class Input {
     this.buttons.clear();
   }
 
-  releaseKeys() {
-    const events = [...this.keys].map((code): InputEvent => [EV_KEY, code, 0]);
-    this.keys.clear();
+  releaseKeys(spare: (code: number) => boolean = () => false) {
+    const released = [...this.keys].filter((code) => !spare(code));
+    for (const code of released) this.keys.delete(code);
+    const events = released.map((code): InputEvent => [EV_KEY, code, 0]);
     for (let start = 0; start < events.length; start += MAX_EVENTS) {
       this.emit(INPUT, events.slice(start, start + MAX_EVENTS));
     }

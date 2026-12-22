@@ -28,11 +28,31 @@ test("a drag into the black bar stays at the picture's edge", () => {
   expect(toAbsClamped(2000, 990, box, 1920, 1080)).toEqual([65535, 65535]);
 });
 
+const wheel = (deltaX: number, deltaY: number, deltaMode: number) => wheelUnits({ deltaX, deltaY, deltaMode });
+
 test("wheel deltas become 1/120 steps with Linux's signs", () => {
   // Down in the browser is positive, up in Linux is positive.
-  expect(wheelUnits(0, 100, 0)).toEqual([0, -120]);
-  expect(wheelUnits(100, -50, 0)).toEqual([120, 60]);
+  expect(wheel(0, 100, 0)).toEqual([0, -120]);
+  expect(wheel(100, -50, 0)).toEqual([120, 60]);
   // Lines, as Firefox reports a mouse wheel.
-  expect(wheelUnits(0, 3, 1)).toEqual([0, -120]);
-  expect(wheelUnits(0, 1, 2)).toEqual([0, -360]);
+  expect(wheel(0, 3, 1)).toEqual([0, -120]);
+  expect(wheel(0, 1, 2)).toEqual([0, -360]);
+});
+
+test("the unit is asked for first, or Firefox answers in pixels", () => {
+  // As Firefox does it: lines, but only for a page that reads deltaMode before the deltas.
+  let asked = false;
+  const event = {
+    get deltaMode() {
+      asked = true;
+      return 1;
+    },
+    get deltaX() {
+      return 0;
+    },
+    get deltaY() {
+      return asked ? 3 : 48;
+    },
+  };
+  expect(wheelUnits(event)).toEqual([0, -120]);
 });

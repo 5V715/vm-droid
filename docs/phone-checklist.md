@@ -29,3 +29,8 @@ Things only a real phone can show; CI cannot check them.
 - [ ] Lock pointer works (relative movement), and leaving it with Esc brings the absolute pointer back; in full screen, Esc and Alt+Tab reach Linux where the browser locks the keyboard.
 - [ ] On a touch device: tap clicks, long press right-clicks, two fingers scroll in the expected direction, and the toolbar opens by touch.
 - [ ] The on-screen keyboard (Android and iOS) types words, umlauts and emoji, and Backspace and Enter work, also with word suggestions on.
+- [ ] In Chrome or Safari on macOS: Cmd+Z, Z (Command held) arrives twice, releasing Command keeps a held Shift down, and each press of CapsLock toggles it in Linux.
+- [ ] In Firefox, one step of a mouse wheel scrolls Linux about as far as in Chrome.
+- [ ] Opening the page in a second window stops the first with "Opened in another window"; "Try again" there takes it back.
+- [ ] Switching the browser's Wi-Fi off and on, or roaming, brings the desktop back without asking for a code.
+- [ ] On a touch device the toolbar's handle is easy to hit; with a mouse, clicks just beside and below the handle reach Linux.

@@ -1,28 +1,26 @@
 // Keyboard, mouse and fingers on the picture, handed to Input.
 
-import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, Input, Position } from "./input";
-import { linuxCode } from "./keys";
+import { BTN_LEFT, BTN_RIGHT, Input, Position } from "./input";
+import { keyboard } from "./keyboard";
+import { mouse } from "./mouse";
 import { toAbs, toAbsClamped, wheelUnits } from "./pointer";
 import { TouchAction, Touches } from "./touch";
 
-/** By MouseEvent.button, with its bit in MouseEvent.buttons. Others, such as "back", are not sent. */
-const BUTTONS = [
-  { code: BTN_LEFT, bit: 1 },
-  { code: BTN_MIDDLE, bit: 4 },
-  { code: BTN_RIGHT, bit: 2 },
-];
 /** Wheel units for each pixel that two fingers move: a step for every 60. */
 const SCROLL_PER_PIXEL = 2;
 
-const CONTROL_LEFT = linuxCode("ControlLeft")!;
-const META = [linuxCode("MetaLeft")!, linuxCode("MetaRight")!];
+export interface Page {
+  /** The picture was pressed. */
+  pressed(): void;
+  /** Whether the desktop is what the page shows, and so takes the keyboard. */
+  active(): boolean;
+}
 
-export function bindScreen(video: HTMLVideoElement, input: Input, pressed: () => void) {
+export function bindScreen(video: HTMLVideoElement, input: Input, page: Page) {
+  const keys = keyboard(input, /Mac|iPhone|iPad/.test(navigator.userAgent));
   const touches = new Touches();
   let longPress: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
-  /** When the left Control key went down. */
-  let controlDownAt = 0;
 
   const position = (event: { clientX: number; clientY: number }, clamped: boolean): Position =>
     (clamped ? toAbsClamped : toAbs)(
@@ -59,40 +57,30 @@ export function bindScreen(video: HTMLVideoElement, input: Input, pressed: () =>
     }
   };
 
-  const mouse = (event: PointerEvent) => {
-    // Only a drag that began on the picture follows the mouse beside it, held at the edge.
-    if (input.mode === "relative") input.moveBy(event.movementX, event.movementY);
-    else input.moveTo(position(event, input.dragging));
-    // A second button that goes down or up while one is held comes as a move, so look at every event.
-    const button = BUTTONS[event.button];
-    if (button) {
-      const down = (event.buttons & button.bit) !== 0;
-      const at = input.mode === "absolute" ? position(event, !down) : null;
-      // A press beside the picture is none.
-      if (!down || at || input.mode === "relative") input.button(button.code, down, at);
-    }
+  const pointed = (event: PointerEvent) => {
+    mouse(input, event, (clamped) => position(event, clamped));
     flushSoon();
   };
 
   video.addEventListener("pointerdown", (event) => {
     // No text selection, scrolling or paste with the middle button.
     event.preventDefault();
-    pressed();
+    page.pressed();
     if (event.pointerType === "touch") {
       video.setPointerCapture(event.pointerId);
       touched(touches.down(event.pointerId, event.clientX, event.clientY, performance.now()));
       return;
     }
-    video.focus();
+    if (page.active()) video.focus();
     if (input.mode === "absolute") video.setPointerCapture(event.pointerId);
-    mouse(event);
+    pointed(event);
   });
   video.addEventListener("pointermove", (event) => {
-    if (event.pointerType !== "touch") return mouse(event);
+    if (event.pointerType !== "touch") return pointed(event);
     touched(touches.move(event.pointerId, event.clientX, event.clientY, performance.now()));
   });
   video.addEventListener("pointerup", (event) => {
-    if (event.pointerType !== "touch") return mouse(event);
+    if (event.pointerType !== "touch") return pointed(event);
     touched(touches.up(event.pointerId, performance.now()));
   });
   video.addEventListener("pointercancel", (event) => {
@@ -108,29 +96,19 @@ export function bindScreen(video: HTMLVideoElement, input: Input, pressed: () =>
   }
   video.addEventListener("wheel", (event) => {
     event.preventDefault();
-    input.wheel(...wheelUnits(event.deltaX, event.deltaY, event.deltaMode));
+    input.wheel(...wheelUnits(event));
   }, { passive: false });
 
   video.addEventListener("keydown", (event) => {
+    // While something else is shown, Tab, F5 and the like are the browser's.
+    if (!page.active()) return;
     event.preventDefault();
-    // Linux repeats held keys itself.
-    const code = linuxCode(event.code);
-    if (event.repeat || code === undefined) return;
-    // Windows reports AltGr as a left Control and a right Alt at once. Linux would read Ctrl+AltGr,
-    // which types nothing, so the Control goes again.
-    if (event.key === "AltGraph" && input.holds(CONTROL_LEFT) && event.timeStamp - controlDownAt < 10) {
-      input.keyUp(CONTROL_LEFT);
-    }
-    if (code === CONTROL_LEFT) controlDownAt = event.timeStamp;
-    input.keyDown(code);
+    keys.down(event);
   });
   video.addEventListener("keyup", (event) => {
+    if (!page.active()) return;
     event.preventDefault();
-    const code = linuxCode(event.code);
-    if (code === undefined) return;
-    // macOS reports no release of keys that were let go while Command was down.
-    if (META.includes(code) && /Mac|iPhone|iPad/.test(navigator.userAgent)) input.releaseKeys();
-    else input.keyUp(code);
+    keys.up(event);
   });
 
   return {

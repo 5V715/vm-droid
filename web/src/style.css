@@ -104,6 +104,7 @@ button:disabled { opacity: 0.6; cursor: default; }
   justify-content: center;
   pointer-events: none;
 }
+/* Little more than what is seen of it: desktops have clocks and menus here. */
 #handle {
   pointer-events: auto;
   position: absolute;
@@ -111,9 +112,9 @@ button:disabled { opacity: 0.6; cursor: default; }
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  width: 4rem;
+  width: 3.5rem;
   min-height: 0;
-  height: 1.25rem;
+  height: 0.625rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -129,7 +130,7 @@ button:disabled { opacity: 0.6; cursor: default; }
   max-width: 100%;
   max-height: 100vh;
   overflow: auto;
-  padding: 1.4rem 0.6rem 0.4rem;
+  padding: 0.9rem 0.6rem 0.4rem;
   border: 1px solid var(--border);
   border-top: 0;
   border-radius: 0 0 12px 12px;
@@ -159,6 +160,12 @@ button:disabled { opacity: 0.6; cursor: default; }
   opacity: 0;
   font-size: 16px;
   pointer-events: none;
+}
+
+/* A finger needs more to hit. */
+@media (pointer: coarse) {
+  #handle { width: 4rem; height: 2rem; }
+  #bar { padding-top: 2.2rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
