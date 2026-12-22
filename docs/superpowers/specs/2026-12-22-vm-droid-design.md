@@ -138,7 +138,7 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   made). If a strong biometric is enrolled, the app first makes a new Keystore key and disk key, and
   the guest replaces the old disk key slot. If none is usable (sensor broken, nothing enrolled), the
   recovery key unlocks that one start only and has to be typed again next time. This is the single
-  exception to "no start without the fingerprint". **Open question for Silas, see hand-over.**
+  exception to "no start without the fingerprint". Approved by Silas on 22 December 2026.
 - Discard requests pass through LUKS (`allow-discards`) so the data disk file stays sparse. That
   reveals which blocks are unused; accepted.
 - No swap in the guest. Android backup of the app's data is turned off.
@@ -149,8 +149,8 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 
 - A foreground service runs an HTTPS server on port 8443 while the VM runs, on the Wi-Fi, hotspot and
   USB-tethering interfaces. It holds a Wi-Fi lock and a partial wake lock.
-- **Certificate:** self-signed, made at first start (ECDSA P-256, ten years, the phone's addresses
-  as names). The browser warns once per computer. The app shows the certificate's SHA-256
+- **Certificate:** self-signed, made at first start (ECDSA P-256, ten years, no address names, so a
+  changed address needs no new certificate). The browser warns once per computer and address. The app shows the certificate's SHA-256
   fingerprint so it can be compared. A publicly trusted certificate comes with the relay milestone.
 - The app's main screen while running: the address (`https://<ip>:8443`, and
   `https://vm-droid.local:8443` announced by mDNS), the current one-time code, who is connected
