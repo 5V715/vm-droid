@@ -12,6 +12,7 @@ export interface ToolbarActions {
   lock(): void;
   keyboard(): void;
   mute(): void;
+  smooth(): void;
   logout(): void;
   /** The button that copies Linux's text to this computer. */
   copy(): void;
@@ -82,6 +83,7 @@ export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar
   find("#lock").addEventListener("click", actions.lock);
   find("#keyboard").addEventListener("click", actions.keyboard);
   find("#mute").addEventListener("click", actions.mute);
+  find("#smooth").addEventListener("click", actions.smooth);
   find("#logout").addEventListener("click", actions.logout);
   find("#copy").addEventListener("click", actions.copy);
 

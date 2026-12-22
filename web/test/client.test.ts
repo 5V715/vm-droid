@@ -14,7 +14,7 @@ function client(others?: Others) {
     (events) => {
       const link = { events, closed: false };
       links.push(link);
-      return { send: () => true, close: () => { link.closed = true; }, stats: async () => null };
+      return { send: () => true, close: () => { link.closed = true; }, stats: async () => null, rebuffer: () => {} };
     },
     async () => state.reachable,
     {

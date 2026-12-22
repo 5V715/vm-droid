@@ -1,8 +1,18 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { askStereo, openLink, parseSignal, preferH264, type LinkEvents } from "../src/stream";
 
-beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+class FakeStream {
+  constructor(readonly tracks: unknown[]) {}
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("MediaStream", FakeStream);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 class FakeSocket {
   sent: Record<string, unknown>[] = [];
@@ -61,7 +71,9 @@ class FakePeer {
 const H264 = { mimeType: "video/H264", clockRate: 90000 };
 const VP8 = { mimeType: "video/VP8", clockRate: 90000 };
 
-function open() {
+function open(smooth = false) {
+  const settings = { smooth };
+  const streams: unknown[] = [];
   const socket = new FakeSocket();
   const peer = new FakePeer();
   const log: unknown[] = [];
@@ -69,17 +81,22 @@ function open() {
     opened: () => log.push("opened"),
     channelOpen: () => log.push("channelOpen"),
     message: (data) => log.push(["message", [...data]]),
-    video: () => log.push("video"),
-    sound: () => log.push("sound"),
+    video: (stream) => (streams.push(stream), log.push("video")),
+    sound: (stream) => (streams.push(stream), log.push("sound")),
     noSound: () => log.push("noSound"),
     error: (message) => log.push(["error", message]),
     closed: (opened) => log.push(["closed", opened]),
   };
   const link = openLink(
-    { socket: () => socket as never, peer: () => peer as never, videoCodecs: () => [VP8, H264] as never },
+    {
+      socket: () => socket as never,
+      peer: () => peer as never,
+      videoCodecs: () => [VP8, H264] as never,
+      smooth: () => settings.smooth,
+    },
     events,
   );
-  return { socket, peer, log, link };
+  return { socket, peer, log, link, settings, streams };
 }
 
 test("the browser offers, then candidates follow and the answer is applied", async () => {
@@ -198,12 +215,53 @@ test("H.264 comes first and nothing is dropped", () => {
 });
 
 test("picture and sound are told apart", async () => {
-  const { socket, peer, log } = open();
+  const { socket, peer, log, streams } = open();
   socket.open();
   await vi.advanceTimersByTimeAsync(0);
-  peer.ontrack!({ track: { kind: "audio" }, streams: [{}] });
-  peer.ontrack!({ track: { kind: "video" }, streams: [{}] });
+  // Even if the phone had put both into one stream: elements that share one are kept in step.
+  const shared = [{}];
+  peer.ontrack!({ track: { kind: "audio" }, streams: shared, receiver: {} });
+  peer.ontrack!({ track: { kind: "video" }, streams: shared, receiver: {} });
   expect(log).toEqual(["opened", "sound", "video"]);
+  expect(streams).toEqual([new FakeStream([{ kind: "audio" }]), new FakeStream([{ kind: "video" }])]);
+});
+
+test("the picture is not held back, the sound by 40 ms, on every connection", async () => {
+  for (let connection = 0; connection < 2; connection++) {
+    const { socket, peer } = open();
+    socket.open();
+    await vi.advanceTimersByTimeAsync(0);
+    const [sound, picture] = [{ jitterBufferTarget: null }, { jitterBufferTarget: null, playoutDelayHint: null }];
+    peer.ontrack!({ track: { kind: "audio" }, streams: [], receiver: sound });
+    peer.ontrack!({ track: { kind: "video" }, streams: [], receiver: picture });
+    expect(sound).toEqual({ jitterBufferTarget: 40 });
+    expect(picture).toEqual({ jitterBufferTarget: 0, playoutDelayHint: 0 });
+  }
+});
+
+test("smooth playback leaves the picture's buffer to the browser, at once and on the next connection", async () => {
+  const { socket, peer, link, settings } = open();
+  // Before there is a picture.
+  link.rebuffer();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  const picture = { jitterBufferTarget: null };
+  const sound = { jitterBufferTarget: null };
+  peer.ontrack!({ track: { kind: "video" }, streams: [], receiver: picture });
+  peer.ontrack!({ track: { kind: "audio" }, streams: [], receiver: sound });
+  settings.smooth = true;
+  link.rebuffer();
+  expect([picture, sound]).toEqual([{ jitterBufferTarget: null }, { jitterBufferTarget: 40 }]);
+  settings.smooth = false;
+  link.rebuffer();
+  expect(picture).toEqual({ jitterBufferTarget: 0 });
+
+  const next = open(true);
+  next.socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  const other = { jitterBufferTarget: 7 };
+  next.peer.ontrack!({ track: { kind: "video" }, streams: [], receiver: other });
+  expect(other).toEqual({ jitterBufferTarget: null });
 });
 
 test("Opus is asked for in stereo, once, and nothing else changes", () => {

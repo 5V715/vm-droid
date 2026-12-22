@@ -1,6 +1,8 @@
 // One connection to the phone: the signalling socket and the WebRTC peer that goes with it. The phone
 // ends both together, see Peer.kt, so this does too and reports it once.
 
+import { AUDIO_BUFFER_MS, setBuffer, VIDEO_BUFFER_MS } from "./playout";
+
 /** The phone takes 256 candidates for a connection; a browser has a handful. */
 const MAX_CANDIDATES = 64;
 /** For the phone's error message, which travels beside the connection that it ends. */
@@ -66,6 +68,8 @@ export interface Link {
   /** False if the channel is not open. */
   send(message: Uint8Array): boolean;
   stats(): Promise<RTCStatsReport | null>;
+  /** To be called when what [Environment.smooth] says has changed. */
+  rebuffer(): void;
   close(): void;
 }
 
@@ -73,12 +77,16 @@ export interface Environment {
   socket(): WebSocket;
   peer(): RTCPeerConnection;
   videoCodecs(): RTCRtpCodec[];
+  /** Whether the browser may hold the picture back to play it evenly. */
+  smooth(): boolean;
 }
 
 export function openLink(environment: Environment, events: LinkEvents): Link {
   const socket = environment.socket();
   let peer: RTCPeerConnection | null = null;
   let channel: RTCDataChannel | null = null;
+  /** The picture's. */
+  let receiver: RTCRtpReceiver | undefined;
   let opened = false;
   let done = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -107,6 +115,8 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
     if (!done) grace ??= setTimeout(drop, GRACE_MS);
   };
 
+  const rebuffer = () => setBuffer(receiver, environment.smooth() ? null : VIDEO_BUFFER_MS);
+
   const start = async () => {
     const connection = (peer = environment.peer());
     /** Candidates that came before the offer went out, which the phone would not take. */
@@ -127,11 +137,19 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
     connection.onconnectionstatechange = () => {
       if (connection.connectionState === "failed" || connection.connectionState === "closed") dropSoon();
     };
-    connection.ontrack = ({ track, streams }) => {
+    connection.ontrack = (event) => {
       if (done) return;
-      const stream = streams[0] ?? new MediaStream([track]);
-      if (track.kind === "video") events.video(stream);
-      else events.sound(stream);
+      // Each in a stream of its own, whatever the phone says: browsers hold the picture back to match the
+      // sound of the same stream.
+      const stream = new MediaStream([event.track]);
+      if (event.track.kind === "video") {
+        receiver = event.receiver;
+        rebuffer();
+        events.video(stream);
+      } else {
+        setBuffer(event.receiver, AUDIO_BUFFER_MS);
+        events.sound(stream);
+      }
     };
     let audio: RTCRtpTransceiver | null = null;
     socket.onmessage = ({ data }) => {
@@ -200,6 +218,7 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
       }
     },
     stats: async () => (done || !peer ? null : peer.getStats().catch(() => null)),
+    rebuffer,
     close,
   };
 }

@@ -150,7 +150,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 #sound-problem, #clipboard-notice { margin: 0.4rem 0 0; text-align: center; }
 #clipboard { display: flex; justify-content: center; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
 #clipboard-text { margin: 0; min-width: 0; max-width: 40rem; max-height: 4.5em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
-#stats { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.85rem; text-align: center; font-variant-numeric: tabular-nums; }
+#stats { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.85rem; text-align: center; white-space: pre-line; font-variant-numeric: tabular-nums; }
 
 /* Out of sight, but able to take the focus that opens the on-screen keyboard. 16px, or iOS zooms. */
 #softkeys {

@@ -71,6 +71,11 @@ export class Client {
     return this.link?.stats() ?? Promise.resolve(null);
   }
 
+  /** Smooth playback was switched. */
+  rebuffer() {
+    this.link?.rebuffer();
+  }
+
   visibilityChanged() {
     this.retry.visibilityChanged();
   }

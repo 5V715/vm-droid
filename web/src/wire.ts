@@ -16,6 +16,9 @@ export const GUEST_CLIPBOARD_BEGIN = 34;
 export const GUEST_CLIPBOARD_PART = 35;
 export const GUEST_CLIPBOARD_END = 36;
 
+/** From the phone: how it gets on with encoding the picture, see latency.ts. */
+export const PHONE_STATS = 38;
+
 /** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
 export const CLIPBOARD_LIMIT = 1024 * 1024;
 export const CLIPBOARD_PART_SIZE = 48 * 1024;

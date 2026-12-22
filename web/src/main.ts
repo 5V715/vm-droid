@@ -2,7 +2,9 @@ import { Client, type Others } from "./client";
 import { PageClipboard } from "./clipboard";
 import { Input } from "./input";
 import { linuxCode } from "./keys";
+import { PhoneReport } from "./latency";
 import { login, loginMessage, logout } from "./login";
+import { canBuffer } from "./playout";
 import { withTimeout } from "./request";
 import { bindScreen } from "./screen";
 import { bindSoftKeys } from "./softkeys";
@@ -33,6 +35,7 @@ const fullscreenButton = element<HTMLButtonElement>("fullscreen");
 const lockButton = element<HTMLButtonElement>("lock");
 const keyboardButton = element<HTMLButtonElement>("keyboard");
 const muteButton = element<HTMLButtonElement>("mute");
+const smoothButton = element<HTMLButtonElement>("smooth");
 const soundHint = element("sound-hint");
 const soundProblem = element("sound-problem");
 const statsText = element("stats");
@@ -81,6 +84,27 @@ const sound = new Sound(element<HTMLAudioElement>("sound"), (state) => {
   soundProblem.hidden = state !== "unsupported";
 });
 
+/** Whether the browser may hold the picture back, for a bad network. Kept until this tab is closed. */
+let smooth = false;
+const SMOOTH = "smooth";
+try {
+  smooth = sessionStorage.getItem(SMOOTH) !== null;
+} catch {
+  // Storage can be switched off. Then a reload forgets it.
+}
+
+function setSmooth(value: boolean) {
+  smooth = value;
+  smoothButton.setAttribute("aria-pressed", String(smooth));
+  client.rebuffer();
+  try {
+    if (smooth) sessionStorage.setItem(SMOOTH, "");
+    else sessionStorage.removeItem(SMOOTH);
+  } catch {}
+}
+
+const phoneReport = new PhoneReport(() => performance.now());
+
 /** Set until the denial has been shown: it can come while the login is what the page shows. */
 let deniedUntold = false;
 
@@ -110,6 +134,7 @@ const client = new Client(
     socket: () => new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/signal`),
     peer: () => new RTCPeerConnection({ iceServers: [] }),
     videoCodecs: () => RTCRtpReceiver.getCapabilities?.("video")?.codecs ?? [],
+    smooth: () => smooth,
   }, events),
   () => request("/", { cache: "no-store" }).then(() => true, () => false),
   {
@@ -121,9 +146,12 @@ const client = new Client(
       sentSize = "";
       sendSize();
       clipboard.connected();
+      phoneReport.forget();
       tellDenied();
     },
-    message: (data) => clipboard.receive(data),
+    message: (data) => {
+      if (!phoneReport.receive(data)) clipboard.receive(data);
+    },
     failed: (text) => {
       show("status", text);
       again.hidden = false;
@@ -151,7 +179,7 @@ function watchStats(open: boolean) {
     const report = await client.stats();
     const entries: unknown[] = [];
     report?.forEach((entry) => entries.push(entry));
-    statsText.textContent = describeStats(meter.update(entries));
+    statsText.textContent = describeStats(meter.update(entries, phoneReport.latest()));
   };
   statsText.textContent = "";
   void update();
@@ -190,6 +218,10 @@ const toolbar = bindToolbar(toolbarRoot, {
     muteButton.setAttribute("aria-pressed", String(sound.toggleMute()));
     focusDesktop();
   },
+  smooth() {
+    setSmooth(!smooth);
+    focusDesktop();
+  },
   async logout() {
     client.stop();
     show("status", "Logging out");
@@ -223,6 +255,8 @@ softKeys.addEventListener("blur", () => keyboardButton.setAttribute("aria-presse
 
 // Buttons for what this browser cannot do are left out, as on an iPhone.
 fullscreenButton.hidden = !document.documentElement.requestFullscreen;
+smoothButton.hidden = typeof RTCRtpReceiver === "undefined" || !canBuffer(RTCRtpReceiver.prototype);
+smoothButton.setAttribute("aria-pressed", String(smooth));
 lockButton.hidden = !video.requestPointerLock || !matchMedia("(any-pointer: fine)").matches;
 
 document.addEventListener("fullscreenchange", () => {
