@@ -1,6 +1,50 @@
 # Phone checklist
 
-Things only a real phone can show; CI cannot check them.
+Things only a real phone can show; CI cannot check them. Start with the walk-through, in this order;
+if a step fails, note what the screen says and use Log, then Copy log.
+
+## First run, step by step
+
+Needs `app-debug.apk`, `vm-droid-guest.zip` on the phone, a computer with ADB, and a computer with a
+browser on the same Wi-Fi.
+
+1. [ ] Install and open the app. It says "Linux is off", Start is greyed out, and a list shows what is missing.
+2. [ ] Run the ADB commands from the list on the computer, force-stop the app, open it again. The list is gone.
+3. [ ] With no fingerprint set up on the phone, the screen explains that one is needed. "Set up fingerprint" opens
+       Android's settings; back in the app the explanation is gone. (Skip this if there is a fingerprint already.)
+4. [ ] "Import image", choose `vm-droid-guest.zip`. The size counts up, then "Linux image" has a check mark and Start works.
+5. [ ] Look through Settings: graphics, memory, keyboard layout, largest picture, disk size, shared folder (off).
+6. [ ] Tap Start. Android asks once about notifications, then "Unlock Linux" asks for the fingerprint.
+7. [ ] The recovery key shows: 8 groups of 4. A screenshot is refused, and the list of recent apps shows no picture of it.
+8. [ ] Tap Cancel. Linux is off. Start again: another fingerprint prompt and a different recovery key.
+9. [ ] Tap Copy, switch to a password manager, save the key, come back: the key still shows. Tap "I saved it".
+10. [ ] "Opening the disk…", then "Installing Linux… N %" with a bar for a minute or two, then "Starting Linux".
+11. [ ] "Linux is running", with a line that names the GPU. Below it: at least one address `https://<ip>:8443`, a code such as
+        `123 456` that counts down from 60 s and is then replaced, and "No browser is logged in."
+12. [ ] Open the address on the computer. The browser warns about the certificate. "Details" in the app shows the same
+        SHA-256 fingerprint as the browser. Accept it; the page asks for the code.
+13. [ ] Type the code. The Linux desktop fills the window; mouse and keyboard work. The app shows "Connected:" with the browser
+        and its address and the size, frame rate and bitrate. The notification names the browser too.
+14. [ ] Paste in Linux: the recovery key copied in step 9 must not appear.
+15. [ ] Turn the phone's screen off for ten minutes. The desktop goes on, without getting slow.
+16. [ ] Switch the phone to another Wi-Fi, or turn on its hotspot. The app shows the new address within a few seconds, and
+        it works in a browser there.
+17. [ ] Type ten wrong codes in another browser. The app says "Logins are blocked"; "Allow logins" shows a new code that works.
+18. [ ] Tap Disconnect. The browser goes back to the login, and the app says "No browser is logged in."
+19. [ ] Log in again, then tap Shut down (or use the notification). "Shutting down", then "Linux is off" without an error. The
+        notification is gone and the address no longer answers.
+20. [ ] Start again: the fingerprint, no recovery key, no install. Files made before are still there.
+21. [ ] Cancel the fingerprint prompt: "Not confirmed.", and Start works again.
+22. [ ] While Linux runs, swipe the app away from the recent apps, then open it: it still shows the running Linux.
+        Then force-stop it and open it: "Linux is off", and the next start works.
+23. [ ] Shut down, enrol one more fingerprint, tap Start: the app asks for the recovery key. A mistyped one says "That is not a
+        recovery key." at once. A well-formed wrong one ends in "The recovery key does not open the Linux disk." with a button to try again.
+24. [ ] Type the right one, in lower case and without dashes. One fingerprint prompt, Linux starts with all files. The next
+        start needs only the fingerprint.
+25. [ ] Choose a shared folder in Settings; its files are in `~/Android` in Linux.
+26. [ ] Last, because it erases everything: Settings, "Reinstall Linux", type `erase`. The next start shows a new recovery key and installs.
+
+## Single checks
 
 - [ ] Creating or opening the disk key shows the fingerprint prompt ("Unlock Linux").
 - [ ] Cancelling the prompt keeps the VM off.

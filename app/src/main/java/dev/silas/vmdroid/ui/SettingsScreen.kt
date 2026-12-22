@@ -1,0 +1,139 @@
+package dev.silas.vmdroid.ui
+
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.silas.vmdroid.MainActivity
+import dev.silas.vmdroid.input.KeyCodes
+import dev.silas.vmdroid.vm.GraphicsChoice
+import dev.silas.vmdroid.vm.SettingsStore
+import dev.silas.vmdroid.vm.VmState
+import dev.silas.vmdroid.vmDroid
+
+private val LAYOUT_NAMES = mapOf(
+    "de" to "German", "us" to "English (US)", "gb" to "English (UK)", "ch" to "Swiss", "at" to "Austrian",
+)
+
+/** Everything here takes effect with the next start, so it can only be changed while Linux is off. */
+@Composable
+internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
+    val store = activity.vmDroid.settings
+    val settings by store.current.collectAsState()
+    val broken by store.brokenGpuModes.collectAsState()
+    val state by activity.vmDroid.vm.state.collectAsState()
+    val off = state is VmState.Off
+    Column(
+        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        if (!off) Text("Shut Linux down to change the settings.")
+        activity.ui.notice?.let { ErrorText(it) }
+        Choice("Graphics", GraphicsChoice.entries, settings.graphics, off, { it.label }, { it.detail }) { store.update { copy(graphics = it) } }
+        if (broken.isNotEmpty()) {
+            OutlinedButton(store::forgetBroken, enabled = off) { Text("Try failed GPU modes again") }
+        }
+        Choice("Memory", SettingsStore.MEMORY_CHOICES, settings.memoryMib, off, { "${it / 1024} GiB" }) { store.update { copy(memoryMib = it) } }
+        Choice("Keyboard layout", KeyCodes.LAYOUTS, settings.layout, off, { LAYOUT_NAMES[it] ?: it }) { store.update { copy(layout = it) } }
+        Choice(
+            "Largest picture", SettingsStore.SIZE_CHOICES, settings.maxWidth to settings.maxHeight, off,
+            { (width, height) -> "$width × $height" },
+        ) { (width, height) -> store.update { copy(maxWidth = width, maxHeight = height) } }
+        if (!activity.ui.installed) {
+            Choice("Disk size", SettingsStore.DISK_CHOICES, settings.diskGib, off, { "$it GiB" }) { store.update { copy(diskGib = it) } }
+            Text("It cannot be changed after Linux is installed. Only what is used takes space.", style = MaterialTheme.typography.bodySmall)
+        }
+        SharedFolder(activity, settings.sharedFolder, off)
+        if (activity.ui.installed) Reinstall(activity, off)
+    }
+}
+
+@Composable
+private fun <T> Choice(
+    title: String, options: List<T>, chosen: T, enabled: Boolean, label: (T) -> String, detail: (T) -> String? = { null },
+    onChoose: (T) -> Unit,
+) = Column {
+    Text(title, fontWeight = FontWeight.Medium)
+    options.forEach { option ->
+        Row(
+            Modifier.fillMaxWidth().selectable(option == chosen, enabled, Role.RadioButton) { onChoose(option) }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // The whole row takes the tap.
+            RadioButton(option == chosen, onClick = null, enabled = enabled)
+            Column {
+                Text(label(option))
+                detail(option)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharedFolder(activity: MainActivity, folder: String?, off: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text("Shared folder", fontWeight = FontWeight.Medium)
+    Text(if (folder == null) "Off" else "${folderName(folder)}, in Linux at ~/Android")
+    Text("Files in this folder are outside the encrypted disk", style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(activity::chooseFolder, enabled = off) { Text("Choose folder") }
+        if (folder != null) OutlinedButton({ activity.setSharedFolder(null) }, enabled = off) { Text("Turn off") }
+    }
+}
+
+/** Such as "Documents/Linux" out of "primary:Documents/Linux". */
+private fun folderName(folder: String) =
+    DocumentsContract.getTreeDocumentId(Uri.parse(folder)).let { it.substringAfter(':').ifEmpty { it } }
+
+@Composable
+private fun Reinstall(activity: MainActivity, off: Boolean) {
+    var asking by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Reinstall Linux", fontWeight = FontWeight.Medium)
+        Text("Erases everything in Linux. The next start installs it again.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton({ asking = true }, enabled = off) { Text("Reinstall Linux") }
+    }
+    if (!asking) return
+    var typed by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Erase everything in Linux?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("All files, programs and settings in Linux are deleted for good. Type erase to confirm.")
+                OutlinedTextField(typed, { typed = it }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                asking = false
+                activity.eraseLinux()
+            }, enabled = Wording.confirmsErase(typed)) { Text("Erase", color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton({ asking = false }) { Text("Cancel") } },
+    )
+}

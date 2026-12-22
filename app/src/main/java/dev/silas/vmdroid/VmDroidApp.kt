@@ -2,12 +2,19 @@ package dev.silas.vmdroid
 
 import android.app.Application
 import android.content.Context
+import androidx.fragment.app.FragmentActivity
 import dev.silas.vmdroid.avf.Avf
+import dev.silas.vmdroid.keys.BiometricGate
+import dev.silas.vmdroid.keys.DiskKeys
+import dev.silas.vmdroid.keys.KeystoreWrapper
 import dev.silas.vmdroid.vm.DataDisk
+import dev.silas.vmdroid.vm.Endpoint
 import dev.silas.vmdroid.vm.GuestImage
 import dev.silas.vmdroid.vm.ImageImport
 import dev.silas.vmdroid.vm.SettingsStore
+import dev.silas.vmdroid.vm.StartHandover
 import dev.silas.vmdroid.vm.VmController
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 
 /** Holds what outlives the activity: the VM keeps running when the app is closed. */
@@ -18,6 +25,15 @@ class VmDroidApp : Application() {
     val imports by lazy { ImageImport(image, contentResolver, settings::forgetBroken) }
     val settings by lazy { SettingsStore(this) { dataDisk.installed } }
     val vm by lazy { VmController(this, avf, image, dataDisk, settings) }
+
+    /** The activity that can ask for the fingerprint, while there is one. */
+    var activity: FragmentActivity? = null
+    val keyWrapper by lazy { KeystoreWrapper(this, BiometricGate { activity }) }
+    val diskKeys by lazy { DiskKeys(keyWrapper, File(filesDir, "disk.key")) }
+    val handover = StartHandover()
+
+    /** What browsers reach, while the VM runs. The service sets it. */
+    val endpoint = MutableStateFlow<Endpoint?>(null)
 }
 
 val Context.vmDroid: VmDroidApp get() = applicationContext as VmDroidApp

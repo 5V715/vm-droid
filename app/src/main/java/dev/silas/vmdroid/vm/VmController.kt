@@ -83,7 +83,7 @@ class VmController(
         mainHandler.post {
             val description = clipboardManager.primaryClipDescription ?: return@post
             // It is meant for a password manager on the phone, not for Linux or a browser.
-            if (description.label == RecoveryKey.CLIP_LABEL) return@post
+            if (description.label?.toString() == RecoveryKey.CLIP_LABEL) return@post
             if (!force && description.timestamp == lastClipTime) return@post
             val clip = runCatching { clipboardManager.primaryClip }.getOrNull() ?: return@post
             lastClipTime = description.timestamp

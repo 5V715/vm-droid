@@ -1,0 +1,170 @@
+package dev.silas.vmdroid.vm
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkRequest
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import dev.silas.vmdroid.stream.BrowserControl
+import dev.silas.vmdroid.stream.Peer
+import dev.silas.vmdroid.stream.StreamStats
+import dev.silas.vmdroid.web.Addresses
+import dev.silas.vmdroid.web.Announcer
+import dev.silas.vmdroid.web.Certificate
+import dev.silas.vmdroid.web.WebPassword
+import dev.silas.vmdroid.web.WebServer
+import dev.silas.vmdroid.web.login.Codes
+import dev.silas.vmdroid.web.login.Sessions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.IOException
+import java.net.NetworkInterface
+import java.net.SocketException
+import java.security.SecureRandom
+import java.util.concurrent.Executors
+
+/** [fingerprint] is null until the server runs. [problem] says why it does not. */
+data class EndpointView(
+    val fingerprint: String? = null,
+    val problem: String? = null,
+    /** Hosts as they go into a URL. */
+    val addresses: List<String> = emptyList(),
+)
+
+/** Everything a browser reaches of one run of the VM: the web server with its login, and the stream. */
+class Endpoint(private val context: Context, private val vm: VmController, settings: SettingsStore) {
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    private val random = SecureRandom()
+
+    val codes = Codes(random, SystemClock::elapsedRealtime)
+    val sessions = Sessions(random, SystemClock::elapsedRealtime)
+
+    private val control = BrowserControl(
+        send = vm::send,
+        setDisplay = vm::setDisplay,
+        limits = { settings.current.value.run { maxWidth to maxHeight } },
+        now = SystemClock::elapsedRealtime,
+        schedule = { delay, action -> main.postDelayed({ guarded("Late input for Linux", action) }, delay) },
+        log = vm::log,
+    )
+    private val peer = Peer(context, vm, control, vm::log)
+    private val announcer = Announcer(context, vm::log)
+
+    /** Only used on [worker]. */
+    private var server: WebServer? = null
+
+    val stats: StateFlow<StreamStats?> get() = peer.stats
+
+    private val mutableView = MutableStateFlow(EndpointView())
+    val view: StateFlow<EndpointView> = mutableView
+
+    private val networks = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = readAddresses()
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = readAddresses()
+        override fun onLost(network: Network) = readAddresses()
+    }
+
+    /** Returns at once. How it went shows in [view]. */
+    fun start() {
+        worker.execute(::startServer)
+        // Every kind of network, a VPN too: the server listens on all of them.
+        guarded("Watching the networks") {
+            connectivity.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), networks)
+        }
+        scope.launch {
+            var seconds = 0
+            while (true) {
+                // The phone's own hotspot is no network to ConnectivityManager, so nothing reports it.
+                if (seconds++ % ADDRESS_SECONDS == 0) readAddresses()
+                delay(1_000)
+                codes.tick()
+                sessions.tick()
+            }
+        }
+    }
+
+    private fun startServer() {
+        try {
+            val certificate = certificate()
+            val server = WebServer(certificate, codes, sessions, ::asset, peer, vm::log)
+            server.start(PORT)
+            this.server = server
+            mutableView.update { it.copy(fingerprint = certificate.fingerprint) }
+            announcer.start(PORT)
+        } catch (e: Exception) {
+            // The VM goes on: it can still be shut down properly.
+            val problem = "The web server could not start: ${e.message ?: e.javaClass.simpleName}"
+            vm.log(problem)
+            // After a failed announcement the server is there all the same.
+            if (server == null) mutableView.update { it.copy(problem = problem) }
+        }
+    }
+
+    private fun certificate(): Certificate {
+        val password = WebPassword.get()
+        val certificate = try {
+            Certificate.loadOrCreate(File(context.filesDir, "web.p12"), password)
+        } finally {
+            password.fill('0')
+        }
+        if (certificate.replaced) vm.log("The web certificate was replaced; browsers will warn once more.")
+        vm.log("Web certificate SHA-256: ${certificate.fingerprint}")
+        return certificate
+    }
+
+    private fun asset(name: String): ByteArray? = try {
+        context.assets.open("web/$name").use { it.readBytes() }
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun readAddresses() {
+        val hosts = try {
+            Addresses.usable(NetworkInterface.getNetworkInterfaces()?.toList().orEmpty())
+        } catch (_: SocketException) {
+            return // The next change or tick asks again.
+        }
+        mutableView.update { it.copy(addresses = hosts) }
+    }
+
+    /** Returns at once; the port is free for the next [start], which waits for this. Call it once. */
+    fun close() {
+        // Fails if this never started.
+        guarded("Leaving the networks") { connectivity.unregisterNetworkCallback(networks) }
+        scope.cancel()
+        worker.execute {
+            guarded("Ending the stream", peer::close)
+            guarded("Ending the web server") { server?.stop() }
+            guarded("Ending the announcement", announcer::stop)
+            server = null
+        }
+    }
+
+    /** One part that fails must not keep the others running. */
+    private fun guarded(what: String, action: () -> Unit) = try {
+        action()
+    } catch (e: Exception) {
+        vm.log("$what failed: ${e.javaClass.simpleName}")
+    }
+
+    private companion object {
+        const val PORT = 8443
+        const val ADDRESS_SECONDS = 5
+
+        /** One for all runs, so that a new server never starts before the last one has freed the port. */
+        val worker = Executors.newSingleThreadExecutor { Thread(it, "endpoint").apply { isDaemon = true } }
+    }
+}
