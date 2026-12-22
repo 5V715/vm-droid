@@ -1,0 +1,15 @@
+/guest/out/
+__pycache__/
+.gradle/
+build/
+/local.properties
+.idea/
+*.iml
+.kotlin/
+/guest/present/glassvm-present
+/guest/present/*-protocol.*
+.cxx/
+/guest/vulkan-layer/*.so
+/guest/vulkan-layer/memory_test
+/guest/gltest/glassvm-gltest
+/guest/gltest/xdg-shell-*
