@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { Input } from "../src/input";
-import { mouse } from "../src/mouse";
+import { hasRawMoves, latest, mouse, moved, pressed } from "../src/mouse";
 import { toAbs, toAbsClamped } from "../src/pointer";
 
 /** A 1000 x 1000 element with a 1920 x 1080 picture: black above y = 218.75 and below 781.25. */
@@ -48,4 +48,31 @@ test("with the pointer locked there is no position and no black bar", () => {
   const { input, at } = pointing();
   input.setMode("relative");
   expect(at(100, 0, 1)).toEqual([[[1], [0x110, 1]]]);
+});
+
+test("raw moves bring the position, and a button that comes with a plain move only itself", () => {
+  const event = { button: 2, buttons: 3, movementX: 5, movementY: 5 };
+  const sent: string[] = [];
+  const spy = { mode: "relative", dragging: true, moveBy: () => sent.push("move"), moveTo: () => sent.push("move"),
+    button: () => sent.push("button") };
+  moved(spy as never, event, () => null);
+  expect(sent.splice(0)).toEqual(["move"]);
+  pressed(spy as never, event, () => null);
+  expect(sent.splice(0)).toEqual(["button"]);
+  pressed(spy as never, { ...event, button: -1 }, () => null);
+  expect(sent).toEqual([]);
+});
+
+test("of the moves that a browser put together, the last one counts", () => {
+  const last = { clientX: 3, clientY: 4 };
+  const event = { clientX: 1, clientY: 2 };
+  expect(latest({ ...event, getCoalescedEvents: () => [event, last] } as never)).toBe(last);
+  const none = { ...event, getCoalescedEvents: () => [] };
+  expect(latest(none as never)).toBe(none);
+  expect(latest(event as never)).toBe(event);
+});
+
+test("raw moves are used where the browser has them", () => {
+  expect(hasRawMoves({ onpointerrawupdate: null })).toBe(true);
+  expect(hasRawMoves({ onpointermove: null })).toBe(false);
 });

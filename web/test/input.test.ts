@@ -99,8 +99,9 @@ test("releaseAll lets go of everything, at most 64 events per message", () => {
   input.moveTo([1, 1]);
   take();
   input.releaseAll();
-  expect(sent.map(([type, events]) => [type, events.length])).toEqual([[9, 1], [1, 64], [1, 6]]);
-  expect(sent.flatMap(([, events]) => events).every((event) => event[2] === 0)).toBe(true);
+  // The waiting move first: a drag ends where the pointer was.
+  expect(sent.map(([type, events]) => [type, events.length])).toEqual([[9, 2], [9, 1], [1, 64], [1, 6]]);
+  expect(sent.slice(1).flatMap(([, events]) => events).every((event) => event[2] === 0)).toBe(true);
   take();
   input.releaseAll();
   input.flush();

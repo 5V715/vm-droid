@@ -3,7 +3,7 @@
 import { PageClipboard, pasteKeys } from "./clipboard";
 import { BTN_LEFT, BTN_RIGHT, Input, Position } from "./input";
 import { keyboard } from "./keyboard";
-import { mouse } from "./mouse";
+import { hasRawMoves, latest, mouse, moved, pressed } from "./mouse";
 import { toAbs, toAbsClamped, wheelUnits } from "./pointer";
 import { TouchAction, Touches } from "./touch";
 
@@ -22,19 +22,12 @@ export function bindScreen(video: HTMLVideoElement, input: Input, page: Page, cl
   const keys = pasteKeys(keyboard(input, mac), clipboard, mac);
   const touches = new Touches();
   let longPress: ReturnType<typeof setTimeout> | undefined;
-  let frame = 0;
 
   const position = (event: { clientX: number; clientY: number }, clamped: boolean): Position =>
     (clamped ? toAbsClamped : toAbs)(
       event.clientX, event.clientY, video.getBoundingClientRect(), video.videoWidth, video.videoHeight,
     );
-  /** At most one pointer message for each frame of the display. */
-  const flushSoon = () => {
-    frame ||= requestAnimationFrame(() => {
-      frame = 0;
-      input.flush();
-    });
-  };
+  const rawMoves = hasRawMoves(video);
 
   const touched = (actions: TouchAction[]) => {
     for (const action of actions) {
@@ -47,7 +40,7 @@ export function bindScreen(video: HTMLVideoElement, input: Input, page: Page, cl
       if (!at && input.mode === "absolute") continue;
       if (action.type === "move") {
         input.moveTo(at);
-        flushSoon();
+        input.moveSoon();
       } else {
         input.click(action.type === "leftClick" ? BTN_LEFT : BTN_RIGHT, at);
       }
@@ -59,9 +52,10 @@ export function bindScreen(video: HTMLVideoElement, input: Input, page: Page, cl
     }
   };
 
-  const pointed = (event: PointerEvent) => {
-    mouse(input, event, (clamped) => position(event, clamped));
-    flushSoon();
+  const pointed = (event: PointerEvent, handle = mouse) => {
+    const at = latest(event);
+    handle(input, event, (clamped) => position(at, clamped));
+    input.moveSoon();
   };
 
   video.addEventListener("pointerdown", (event) => {
@@ -77,8 +71,15 @@ export function bindScreen(video: HTMLVideoElement, input: Input, page: Page, cl
     if (input.mode === "absolute") video.setPointerCapture(event.pointerId);
     pointed(event);
   });
+  if (rawMoves) {
+    // As they happen, while pointermove waits for the next frame of the display.
+    video.addEventListener("pointerrawupdate", (event) => {
+      if ((event as PointerEvent).pointerType !== "touch") pointed(event as PointerEvent, moved);
+    });
+  }
   video.addEventListener("pointermove", (event) => {
-    if (event.pointerType !== "touch") return pointed(event);
+    // The movement has come already with the raw moves, but a second button comes only here.
+    if (event.pointerType !== "touch") return pointed(event, rawMoves ? pressed : mouse);
     touched(touches.move(event.pointerId, event.clientX, event.clientY, performance.now()));
   });
   video.addEventListener("pointerup", (event) => {
