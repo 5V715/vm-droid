@@ -6,6 +6,9 @@ import dev.silas.vmdroid.web.login.Sessions
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.URLDecodeException
+import io.ktor.http.decodeURLPart
+import io.ktor.http.decodeURLQueryComponent
 import io.ktor.http.parseUrlEncodedParameters
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -20,6 +23,7 @@ import io.ktor.server.engine.sslConnector
 import io.ktor.server.netty.Netty
 import io.ktor.server.request.contentLength
 import io.ktor.server.request.receiveChannel
+import io.ktor.server.request.uri
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
@@ -36,13 +40,26 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
+import io.netty.channel.Channel
+import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelOutboundHandlerAdapter
+import io.netty.channel.ChannelPipeline
+import io.netty.channel.ChannelPromise
+import io.netty.handler.codec.http.HttpResponse
+import io.netty.handler.timeout.ReadTimeoutHandler
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.Channel as Queue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.io.readByteArray
+import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The phone's HTTPS server: the page, the login with a one-time code, and the WebSocket over which
@@ -51,6 +68,9 @@ import kotlinx.io.readByteArray
  *
  * [assets] returns the page's file of that name, or null. [log] gets messages without secrets: no
  * code, token or request content.
+ *
+ * Anyone can also just connect and say nothing: a connection that sends nothing for [readTimeout]
+ * is closed, and no more than [maxConnections] are open at once.
  */
 class WebServer(
     private val certificate: Certificate,
@@ -59,15 +79,31 @@ class WebServer(
     private val assets: (String) -> ByteArray?,
     private val signalling: Signalling,
     private val log: (String) -> Unit,
+    private val readTimeout: Duration = 30.seconds,
+    private val maxConnections: Int = 64,
 ) {
-    /** One `/signal` socket. Closing [outbox] closes the socket. */
-    private class Socket(val token: String) {
-        val outbox = Channel<String>(OUTBOX_SIZE)
+    /** The open connections by the client's address and port. */
+    private val channels = ConcurrentHashMap<Pair<String, Int>, Channel>()
+    private val accepted = AtomicInteger()
+
+    internal val connections get() = accepted.get()
+
+    /** Where the end of a session is watched for; tests make it miss that. */
+    internal var watcher: CoroutineDispatcher = Dispatchers.Default
+
+    /** One `/signal` socket. [close] closes it; [cutOff] does so if that has not worked in time. */
+    private class Socket(val token: String, private val cutOff: () -> Unit) {
+        val outbox = Queue<String>(OUTBOX_SIZE)
 
         fun send(text: String) {
             val sent = outbox.trySend(text)
             // A browser that does not read loses the connection, not single messages.
-            if (sent.isFailure) outbox.close()
+            if (sent.isFailure) close()
+        }
+
+        fun close() {
+            // True only the first time.
+            if (outbox.close()) cutOff()
         }
     }
 
@@ -97,6 +133,7 @@ class WebServer(
                     enabledProtocols = listOf("TLSv1.3", "TLSv1.2")
                 }
                 enableHttp2 = false
+                channelPipelineConfig = { guard(this) }
             },
             module = { install(this) },
         )
@@ -122,16 +159,41 @@ class WebServer(
         log("Web server stopped")
     }
 
+    /**
+     * Closes [channel] at once. An ordinary close goes through TLS, which first tries to say
+     * goodbye and waits seconds for a client that does not read.
+     */
+    private fun drop(channel: Channel) {
+        channel.pipeline().firstContext()?.close()
+    }
+
+    /** Sets up what a connection needs before anything of it is read. */
+    private fun guard(pipeline: ChannelPipeline) {
+        val channel = pipeline.channel()
+        val address = channel.remoteAddress() as? InetSocketAddress
+        val key = address?.let { it.address.hostAddress!! to it.port }
+        channel.closeFuture().addListener {
+            accepted.decrementAndGet()
+            if (key != null) channels.remove(key, channel)
+        }
+        if (accepted.incrementAndGet() > maxConnections) {
+            drop(channel)
+            return
+        }
+        if (key != null) channels[key] = channel
+        // Not Ktor's requestReadTimeoutSeconds, which leaves idle and half-sent requests open.
+        pipeline.addFirst("idle", ReadTimeoutHandler(readTimeout.inWholeMilliseconds, TimeUnit.MILLISECONDS))
+        // Behind the encoder, so that it also sees what Netty and Ktor answer on their own.
+        pipeline.addAfter("codec", "security-headers", SecurityHeaders())
+    }
+
     /** Puts the routes into [application]. */
     internal fun install(application: Application) = with(application) {
         intercept(ApplicationCallPipeline.Setup) {
-            call.response.headers.append(
-                "Content-Security-Policy",
-                "default-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",
-            )
-            call.response.headers.append("Referrer-Policy", "no-referrer")
-            call.response.headers.append("X-Content-Type-Options", "nosniff")
-            call.response.headers.append(HttpHeaders.CacheControl, "no-store")
+            if (!call.request.uri.isDecodable()) {
+                call.respond(HttpStatusCode.NotFound)
+                return@intercept finish()
+            }
             if ((call.request.contentLength() ?: 0) > MAX_BODY) {
                 call.respond(HttpStatusCode.PayloadTooLarge)
                 finish()
@@ -139,9 +201,10 @@ class WebServer(
         }
         install(WebSockets) {
             maxFrameSize = MAX_FRAME
-            // Notices a browser that vanished, so that the session starts to idle.
-            pingPeriodMillis = PING_MS
-            timeoutMillis = PING_MS
+            // Notices a browser that vanished, so that the session starts to idle. Its pongs also
+            // keep the connection inside the read timeout.
+            pingPeriodMillis = readTimeout.inWholeMilliseconds / 2
+            timeoutMillis = readTimeout.inWholeMilliseconds / 2
         }
         val sessionGuard = createRouteScopedPlugin("SignalGuard") {
             onCall { call ->
@@ -174,7 +237,7 @@ class WebServer(
             }
         }
         // A session also ends without the browser's doing: logout, a new login, the idle time.
-        launch(Dispatchers.Default) {
+        launch(watcher) {
             sessions.current.collect {
                 val socket = synchronized(lock) { active } ?: return@collect
                 if (!sessions.valid(socket.token)) detach(socket)
@@ -227,16 +290,23 @@ class WebServer(
     }
 
     private suspend fun DefaultWebSocketServerSession.signal() {
-        val socket = Socket(call.sessionToken() ?: return)
+        val token = call.sessionToken() ?: return
+        val client = call.request.local.remoteAddress to call.request.local.remotePort
+        val server = call.application
+        // A client that does not answer the close, or has stopped reading so that the close cannot
+        // even be sent, loses the connection. Not from this socket's writer, which may be stuck.
+        val socket = Socket(token) {
+            server.launch {
+                delay(CLOSE_GRACE_MS)
+                channels[client]?.let(::drop)
+            }
+        }
         val writer = launch {
             for (text in socket.outbox) send(Frame.Text(text))
             close(CloseReason(CloseReason.Codes.NORMAL, ""))
-            // A client that does not answer the close is cut off.
-            delay(CLOSE_GRACE_MS)
-            this@signal.cancel()
         }
         try {
-            if (!attach(socket)) socket.outbox.close()
+            if (!attach(socket)) socket.close()
             for (frame in incoming) {
                 if (frame is Frame.Text) deliver(socket, frame.readText())
             }
@@ -257,20 +327,24 @@ class WebServer(
         active?.let {
             // The same browser again, after a change of network, or the previous session's.
             tell { signalling.onClose() }
-            it.outbox.close()
+            it.close()
         }
         active = socket
         tell { signalling.onOpen(socket::send) }
         true
     }
 
-    private fun deliver(socket: Socket, text: String) = synchronized(lock) {
-        if (active === socket) tell { signalling.onMessage(text) }
+    private fun deliver(socket: Socket, text: String) {
+        // The watcher may not have run yet, or never will: a flow skips states that did not last.
+        if (!sessions.valid(socket.token)) return detach(socket)
+        synchronized(lock) {
+            if (active === socket) tell { signalling.onMessage(text) }
+        }
     }
 
     /** Closes [socket]; if it still was the one, the session is now without a browser. */
     private fun detach(socket: Socket): Unit = synchronized(lock) {
-        socket.outbox.close()
+        socket.close()
         if (active !== socket) return
         active = null
         tell { signalling.onClose() }
@@ -294,6 +368,15 @@ class WebServer(
         return request.headers.getAll(HttpHeaders.Origin)?.singleOrNull() == "https://$host"
     }
 
+    /** Whether every percent escape of the path and query is one. */
+    private fun String.isDecodable() = try {
+        substringBefore('?').decodeURLPart()
+        substringAfter('?', "").decodeURLQueryComponent()
+        true
+    } catch (e: URLDecodeException) {
+        false
+    }
+
     private fun ApplicationCall.sessionToken(): String? = request.cookies.rawCookies[COOKIE]
 
     /** The body, or null if it is too large, which also holds for one that does not say its length. */
@@ -307,7 +390,6 @@ class WebServer(
         const val MAX_BODY = 1024
         const val MAX_FRAME = 64L * 1024
         const val OUTBOX_SIZE = 256
-        const val PING_MS = 15_000L
         const val CLOSE_GRACE_MS = 2_000L
         const val STOP_GRACE_MS = 200L
         const val STOP_TIMEOUT_MS = 2_000L
@@ -321,6 +403,23 @@ class WebServer(
             "ico" to "image/x-icon",
             "woff2" to "font/woff2",
         )
+    }
+}
+
+/** On every response, whoever writes it. */
+private class SecurityHeaders : ChannelOutboundHandlerAdapter() {
+    override fun write(context: ChannelHandlerContext, message: Any, promise: ChannelPromise) {
+        if (message is HttpResponse) {
+            val headers = message.headers()
+            headers.set(
+                "Content-Security-Policy",
+                "default-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",
+            )
+            headers.set("Referrer-Policy", "no-referrer")
+            headers.set("X-Content-Type-Options", "nosniff")
+            headers.set("Cache-Control", "no-store")
+        }
+        context.write(message, promise)
     }
 }
 

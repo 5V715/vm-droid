@@ -22,6 +22,7 @@ import io.ktor.server.testing.testApplication
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,7 +37,9 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -46,6 +49,9 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private const val HOST = "phone:8443"
 private const val ORIGIN = "https://$HOST"
@@ -131,36 +137,18 @@ class WebServerTest {
         true
     }
 
-    private fun assertSecurityHeaders(response: HttpResponse) {
-        assertEquals(
-            "default-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",
-            response.headers["Content-Security-Policy"],
-        )
-        assertEquals("no-referrer", response.headers["Referrer-Policy"])
-        assertEquals("nosniff", response.headers["X-Content-Type-Options"])
-        assertEquals("no-store", response.headers["Cache-Control"])
-    }
-
     @Test
-    fun pageIsServedWithSecurityHeaders() = routes { client ->
+    fun pageAndAssetsAreServed() = routes { client ->
         val page = client.get("/")
         assertEquals(HttpStatusCode.OK, page.status)
         assertEquals("<p>page", page.bodyAsText())
         assertEquals("text/html; charset=utf-8", page.headers["Content-Type"]?.lowercase())
-        assertSecurityHeaders(page)
 
         val script = client.get("/assets/app.js")
         assertEquals("go()", script.bodyAsText())
         assertEquals("text/javascript; charset=utf-8", script.headers["Content-Type"]?.lowercase())
-        assertSecurityHeaders(script)
         assertEquals("font/woff2", client.get("/assets/font.woff2").headers["Content-Type"])
         assertEquals("application/octet-stream", client.get("/assets/data.bin").headers["Content-Type"])
-
-        // Refusals carry them too.
-        assertSecurityHeaders(client.get("/anything"))
-        assertSecurityHeaders(client.login("code=1", origin = null))
-        assertSecurityHeaders(client.login("code=${"1".repeat(2000)}"))
-        assertSecurityHeaders(client.login("code=${wrong()}"))
     }
 
     @Test
@@ -368,7 +356,6 @@ class WebServerTest {
         )) {
             val response = client.get(path)
             assertEquals(path, HttpStatusCode.NotFound, response.status)
-            assertSecurityHeaders(response)
         }
         assertEquals(HttpStatusCode.NotFound, client.login("", path = "/").status)
         assertEquals(HttpStatusCode.NotFound, client.login("", path = "/anything").status)
@@ -376,7 +363,7 @@ class WebServerTest {
 
     // The rest runs the real server: what Netty does with bytes is not what the test host does.
 
-    private fun started(test: (port: Int) -> Unit) {
+    private fun started(server: WebServer = this.server, test: (port: Int) -> Unit) {
         val port = ServerSocket(0).use { it.localPort }
         server.start(port)
         try {
@@ -386,7 +373,16 @@ class WebServerTest {
         }
     }
 
-    private fun connect(port: Int, protocol: String? = null, host: String = "127.0.0.1"): SSLSocket {
+    private fun limited(readTimeout: Duration = 30.seconds, maxConnections: Int = 64) = WebServer(
+        certificate, codes, sessions, files::get, signalling, log::put, readTimeout, maxConnections,
+    )
+
+    private fun connect(
+        port: Int,
+        protocol: String? = null,
+        host: String = "127.0.0.1",
+        receiveBuffer: Int? = null,
+    ): SSLSocket {
         // Trusts exactly the server's certificate, as the browser does once it was accepted.
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
@@ -399,7 +395,9 @@ class WebServerTest {
             }
         }
         val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
-        val socket = context.socketFactory.createSocket(host, port) as SSLSocket
+        val socket = context.socketFactory.createSocket() as SSLSocket
+        if (receiveBuffer != null) socket.receiveBufferSize = receiveBuffer
+        socket.connect(InetSocketAddress(host, port), 10_000)
         socket.soTimeout = 10_000
         if (protocol != null) socket.enabledProtocols = arrayOf(protocol)
         socket.startHandshake()
@@ -552,6 +550,181 @@ class WebServerTest {
         }
         server.start(port)
         connect(port).close()
+    }
+
+    private fun assertSecurityHeaders(head: String) {
+        for (header in listOf(
+            "content-security-policy: default-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",
+            "referrer-policy: no-referrer",
+            "x-content-type-options: nosniff",
+            "cache-control: no-store",
+        )) {
+            assertEquals(head, 1, head.lowercase().split("\r\n").count { it == header })
+        }
+    }
+
+    private fun get(path: String) = "GET $path HTTP/1.1\r\nHost: x\r\n\r\n"
+
+    private fun post(body: String, origin: String = "https://x") =
+        "POST /login HTTP/1.1\r\nHost: x\r\nOrigin: $origin\r\nContent-Length: ${body.length}\r\n\r\n$body"
+
+    @Test
+    fun everyResponseCarriesTheSecurityHeaders() = started { port ->
+        for ((status, request) in listOf(
+            200 to get("/"),
+            200 to get("/assets/app.js"),
+            404 to get("/anything"),
+            403 to post("code=1", "https://evil.example"),
+            413 to post("code=${"1".repeat(2000)}"),
+            401 to post("code=${wrong()}"),
+            204 to post("code=$code"),
+        )) {
+            val answer = exchange(port, request)
+            assertTrue(answer, answer.startsWith("HTTP/1.1 $status"))
+            assertSecurityHeaders(answer)
+        }
+        val token = sessions.open("Firefox", "192.168.1.2")
+        connect(port).use {
+            val answer = upgrade(it, port, token)
+            assertTrue(answer, answer.startsWith("HTTP/1.1 101"))
+            assertSecurityHeaders(answer)
+        }
+    }
+
+    @Test
+    fun requestsNettyCannotParseAreAnsweredWithTheHeadersToo() = started { port ->
+        for (request in listOf(
+            "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: abc\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 99999999999999999999\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: x\r\nX: ${"a".repeat(20_000)}\r\n\r\n",
+            "GET / HTTP/1.1\r\nHost: x\r\nno colon here\r\n\r\n",
+            "POST /login HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\n\r\n",
+            "\u0001\u0002 garbage\r\n\r\n",
+        )) {
+            val answer = exchange(port, request)
+            assertTrue("$request -> $answer", answer.startsWith("HTTP/1."))
+            assertSecurityHeaders(answer)
+        }
+    }
+
+    @Test
+    fun undecodableEscapesAre404() = started { port ->
+        for (path in listOf("/assets/%zz", "/%zz", "/?a=%zz", "/assets/app.js?%", "/signal?x=%g1")) {
+            val answer = exchange(port, get(path))
+            assertTrue("$path -> $answer", answer.startsWith("HTTP/1.1 404"))
+            assertSecurityHeaders(answer)
+        }
+    }
+
+    @Test
+    fun idleAndHalfSentRequestsAreClosed() {
+        val server = limited(readTimeout = 1.seconds)
+        started(server) { port ->
+            val before = System.nanoTime()
+            val silent = Socket("127.0.0.1", port).apply { soTimeout = 10_000 }
+            val idle = connect(port)
+            val headers = connect(port).apply { outputStream.write("GET / HTTP/1.1\r\nHost: x\r\n".toByteArray()) }
+            val body = connect(port).apply {
+                outputStream.write(
+                    "POST /login HTTP/1.1\r\nHost: x\r\nOrigin: https://x\r\nContent-Length: 11\r\n\r\ncode=".toByteArray(),
+                )
+            }
+            for (socket in listOf(silent, idle, headers, body)) socket.use { readToEnd(it.getInputStream()) }
+            assertTrue(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(8))
+            waitFor { server.connections == 0 }
+        }
+    }
+
+    /** Reads the server's frames for [millis], answering its pings as a browser does. */
+    private fun answerPings(socket: SSLSocket, millis: Long): Int {
+        val input = DataInputStream(socket.inputStream)
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis)
+        var pings = 0
+        while (System.nanoTime() < deadline) {
+            val opcode = input.readUnsignedByte() and 0x0f
+            val payload = ByteArray(input.readUnsignedByte()).also(input::readFully)
+            assertEquals("only pings are expected", 9, opcode)
+            pings++
+            socket.outputStream.write(byteArrayOf(0x8a.toByte(), (0x80 or payload.size).toByte(), 0, 0, 0, 0) + payload)
+        }
+        return pings
+    }
+
+    @Test
+    fun aSocketStaysOpenOnTheServersPingsAlone() {
+        val server = limited(readTimeout = 2.seconds)
+        started(server) { port ->
+            val token = sessions.open("Firefox", "192.168.1.2")
+            connect(port).use { socket ->
+                upgrade(socket, port, token)
+                assertEquals("open", signalling.next())
+                assertTrue(answerPings(socket, 6_000) >= 4)
+                assertTrue(signalling.events.isEmpty())
+                socket.outputStream.write(textHeader(2) + "hi".toByteArray())
+                assertEquals("message hi", signalling.next())
+            }
+        }
+    }
+
+    @Test
+    fun connectionsBeyondTheLimitAreRefused() {
+        val server = limited(maxConnections = 3)
+        started(server) { port ->
+            val open = List(3) { connect(port) }
+            repeat(2) {
+                try {
+                    connect(port).close()
+                    fail("a fourth connection was accepted")
+                } catch (e: IOException) {
+                    // Closed at once.
+                }
+            }
+            for (socket in open) {
+                socket.outputStream.write(get("/").toByteArray())
+                assertTrue(socket.inputStream.head().startsWith("HTTP/1.1 200"))
+            }
+            open.first().close()
+            waitFor { server.connections == 2 }
+            connect(port).close()
+            open.drop(1).forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun aBrowserThatStopsReadingIsCutOffAsSoon() = started { port ->
+        val token = sessions.open("Firefox", "192.168.1.2")
+        connect(port, receiveBuffer = 4096).use { socket ->
+            upgrade(socket, port, token)
+            assertEquals("open", signalling.next())
+            repeat(200) { signalling.send("x".repeat(60_000)) }
+            // Long enough for the buffers on the way to fill.
+            Thread.sleep(500)
+            val before = System.nanoTime()
+            sessions.end()
+            assertEquals("close", signalling.next())
+            waitFor { server.connections == 0 }
+            assertTrue(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(4))
+        }
+    }
+
+    @Test
+    fun aMessageAfterAnUnnoticedEndOfTheSessionIsDropped() {
+        // As when the session ends before the flow's collector ran: it never hears of it.
+        server.watcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
+        }
+        started { port ->
+            val token = sessions.open("Firefox", "192.168.1.2")
+            connect(port).use { socket ->
+                upgrade(socket, port, token)
+                assertEquals("open", signalling.next())
+                sessions.end()
+                socket.outputStream.write(textHeader(2) + "hi".toByteArray())
+                assertEquals("close", signalling.next())
+                readToEnd(socket.inputStream)
+                assertTrue(signalling.events.isEmpty())
+            }
+        }
     }
 
     private fun waitFor(condition: () -> Boolean) {
