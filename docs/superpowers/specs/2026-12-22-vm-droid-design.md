@@ -154,9 +154,11 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - **Certificate:** self-signed, made at first start (ECDSA P-256, ten years, no address names, so a
   changed address needs no new certificate). The browser warns once per computer and address. The app shows the certificate's SHA-256
   fingerprint so it can be compared. A publicly trusted certificate comes with the relay milestone.
-- The app's main screen while running: the address (`https://<ip>:8443`, and
-  `https://vm-droid.local:8443` announced by mDNS), the current one-time code, who is connected
-  (browser and address), Disconnect, Stop.
+- The app's main screen while running: the address (`https://<ip>:8443`), the current one-time code,
+  who is connected (browser and address), Disconnect, Stop.
+- The server is also announced by mDNS as the `_https._tcp` service "vm-droid", for discovery only:
+  Android gives an app no way to choose a host name, so the address to type is the IP shown on the
+  phone.
 - **One-time code:** 6 digits from `SecureRandom`, shown only on the phone. A code is valid for
   60 seconds and for one login; a new one appears automatically. Three wrong attempts invalidate the
   current code; ten wrong attempts in a row block logins until the person taps "Allow logins" on the
