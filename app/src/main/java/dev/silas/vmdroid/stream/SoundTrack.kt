@@ -38,7 +38,11 @@ internal class SoundTrack(
         audio.listen { playing -> onThread { send(playing) } }
     }
 
-    /** While Linux is silent nothing is encoded or sent, and nothing asks [GuestAudio] for more. */
+    /**
+     * While Linux is silent nothing is encoded or sent. This relies on libwebrtc to stop the recording when
+     * the only sound is inactive, which is not proven for this build. If it goes on, [GuestAudio.read] still
+     * keeps the pace.
+     */
     private fun send(active: Boolean) {
         val sender = sender ?: return
         val parameters = sender.parameters

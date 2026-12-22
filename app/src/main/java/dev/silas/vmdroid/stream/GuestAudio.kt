@@ -27,8 +27,8 @@ internal class GuestAudio(
     private var playing = false
     private var listener: ((Boolean) -> Unit)? = null
 
-    /** When the sound read so far has been played, if it is played at once. */
-    private var playedUntil = now()
+    /** When a [read] stops waiting and gives silence. Never more than 40 ms ahead. */
+    private var deadline = now() + PATIENCE_NS
 
     /**
      * [listener] is told when Linux starts to play, and when it has been silent for 200 ms. It starts
@@ -74,19 +74,23 @@ internal class GuestAudio(
 
     /**
      * Fills [into], which holds at most 200 ms. Sound that is there is given at once, so that a delay is
-     * caught up with. Otherwise this waits a moment, and then gives silence at the speed of time.
+     * caught up with. Otherwise this waits until 40 ms after the last sound, and then gives silence at the
+     * speed of time.
      */
     fun read(into: ByteBuffer) = lock.withLock {
         into.clear()
         val wanted = into.remaining()
-        playedUntil = playedUntil.coerceIn(now() - LATE_NS, now() + AHEAD_NS)
+        // Nobody has read for a while, so this is a new beginning.
+        if (deadline < now() - PATIENCE_NS) deadline = now() + PATIENCE_NS
         while (size < wanted) {
-            val left = playedUntil + LATE_NS - now()
+            val left = deadline - now()
             if (left <= 0) break
             pause(arrived, left)
         }
-        playedUntil += wanted * NS_PER_SECOND / BYTES_PER_SECOND
         val taken = minOf(size, wanted)
+        // Counted from each real sound anew: a sum of lengths would drift away from a guest whose clock
+        // is a little slower, and end in silence between two sounds.
+        deadline = if (taken == wanted) now() + PATIENCE_NS else deadline + wanted * NS_PER_SECOND / BYTES_PER_SECOND
         val first = minOf(taken, CAPACITY - start)
         into.put(ring, start, first).put(ring, 0, taken - first)
         start = (start + taken) % CAPACITY
@@ -105,8 +109,7 @@ internal class GuestAudio(
         private const val NS_PER_SECOND = 1_000_000_000L
 
         /** Linux sends 20 ms at a time; this is one such piece that is a whole piece late. */
-        private const val LATE_NS = 40_000_000L
-        private const val AHEAD_NS = 200_000_000L
+        private const val PATIENCE_NS = 40_000_000L
         private const val ZERO: Byte = 0
     }
 }

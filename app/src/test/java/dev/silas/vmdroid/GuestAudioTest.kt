@@ -5,17 +5,19 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.nio.ByteBuffer
+import kotlin.random.Random
 
 class GuestAudioTest {
     /** Nanoseconds. Only waiting makes it pass. */
     private var clock = 0L
 
-    /** Runs while a read waits, instead of the sound link's thread. */
-    private var meanwhile: () -> Unit = {}
+    /** When pieces of 20 ms come. They come while a read waits, as from the sound link's thread. */
+    private val arrivals = ArrayDeque<Long>()
     private val changes = mutableListOf<Boolean>()
     private val audio = GuestAudio({ clock }) { _, nanos ->
-        clock += nanos
-        meanwhile()
+        val until = clock + nanos
+        clock = maxOf(clock, minOf(until, arrivals.firstOrNull() ?: until))
+        deliver()
     }.also { it.listen(changes::add) }
 
     /** [ms] of sound in which every byte is [value]. */
@@ -24,6 +26,26 @@ class GuestAudioTest {
         val into = ByteBuffer.allocateDirect(ms * BYTES_PER_MS)
         audio.read(into)
         return ByteArray(into.capacity()).also { into.duplicate().apply { clear() }.get(it) }
+    }
+
+    private fun deliver() {
+        while (arrivals.isNotEmpty() && arrivals.first() <= clock) {
+            arrivals.removeFirst()
+            audio.feed(sound(20, 1))
+        }
+    }
+
+    /** Reads until every piece has come, and returns how many reads gave silence and the longest wait in ms. */
+    private fun play(): Pair<Int, Long> {
+        var gaps = 0
+        var longest = 0L
+        deliver()
+        while (arrivals.isNotEmpty()) {
+            val before = clock
+            if (read().all { it == 0.toByte() }) gaps++
+            longest = maxOf(longest, clock - before)
+        }
+        return gaps to longest / MS
     }
 
     @Test
@@ -115,10 +137,48 @@ class GuestAudioTest {
 
     @Test
     fun soundThatIsALittleLateIsWaitedFor() {
-        audio.feed(sound(10, 1))
+        arrivals += listOf(0L, 40 * MS)
+        assertEquals(0 to 40L, play())
+    }
+
+    @Test
+    fun aNewSoundAfterSilenceHasTheSamePatience() {
         read()
-        meanwhile = { audio.feed(sound(10, 2)) }
-        assertArrayEquals(sound(10, 2), read())
+        // Nobody reads while Linux is silent.
+        clock += 5_000 * MS
+        // The second piece comes 15 ms late.
+        for (at in listOf(0L, 35L, 40L, 75L, 80L)) arrivals += clock + at * MS
+        assertEquals(0, play().first)
+    }
+
+    @Test
+    fun aSlightlySlowerGuestLeavesNoGaps() {
+        clock = 5_000 * MS
+        read()
+        // An hour, at 100 millionths less than the phone's speed.
+        for (i in 0L until 180_000L) arrivals += clock + i * 20_002_000L
+        assertEquals(0, play().first)
+    }
+
+    @Test
+    fun aStallAfterABurstIsNotWaitedForLongerThanAnyOther() {
+        repeat(10) { arrivals += clock }
+        arrivals += clock + 300 * MS
+        val (gaps, longest) = play()
+        assertEquals(40L, longest)
+        // Silence from 40 ms on, every 10 ms, until the sound is back.
+        assertEquals(26, gaps)
+    }
+
+    @Test
+    fun noReadWaitsLongerThan40Ms() {
+        val random = Random(1)
+        var at = 0L
+        repeat(5_000) {
+            at += random.nextLong(0, 90) * MS
+            arrivals += at
+        }
+        assertEquals(40L, play().second)
     }
 
     @Test
@@ -135,11 +195,12 @@ class GuestAudioTest {
         clock += 5_000_000_000
         val start = clock
         repeat(100) { read() }
-        // Less what it may lag behind.
-        assertEquals(990L, (clock - start) / 1_000_000)
+        // The first one waits as for any sound that is late.
+        assertEquals(40 + 990L, (clock - start) / 1_000_000)
     }
 
     private companion object {
         const val BYTES_PER_MS = 48 * 4
+        const val MS = 1_000_000L
     }
 }
