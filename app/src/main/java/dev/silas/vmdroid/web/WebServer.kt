@@ -422,10 +422,3 @@ private class SecurityHeaders : ChannelOutboundHandlerAdapter() {
         context.write(message, promise)
     }
 }
-
-/**
- * A short name for a browser from its `User-Agent`, which the browser chooses: it goes on the
- * phone's screen and into a notification, so only printable ASCII is kept, and not much of it.
- */
-internal fun browserName(userAgent: String?): String =
-    userAgent.orEmpty().filter { it in ' '..'~' }.trim().take(80).ifEmpty { "Unknown browser" }

@@ -14,16 +14,31 @@ object Addresses {
     /** What [usable] needs of a [NetworkInterface], which tests cannot make. */
     class Interface(val name: String, val isUp: Boolean, val isLoopback: Boolean, val addresses: List<InetAddress>)
 
+    /** Wi-Fi, hotspot, Wi-Fi Direct, Ethernet, and tethering over USB and Bluetooth. */
+    private val LOCAL = listOf("wlan", "ap", "swlan", "softap", "p2p", "eth", "rndis", "usb", "ncm", "bt-pan", "bnep")
+
+    /** The phone's end of the VM's own network, and placeholders. No browser gets there. */
+    private val INTERNAL = listOf("avf", "crosvm", "vmnic", "dummy")
+
     /**
-     * Hosts as they go into a URL, of the interfaces that are up and not loopback: IPv4 addresses
-     * of private networks and CGNAT first, then other IPv4, then IPv6 in brackets. Link-local IPv6
-     * is left out, as a URL cannot say which interface it belongs to.
+     * Hosts as they go into a URL, of the interfaces that are up and lead to the local network: IPv4
+     * addresses of private networks and CGNAT first, then other IPv4, then IPv6 in brackets.
+     * Link-local IPv6 is left out, as a URL cannot say which interface it belongs to.
+     *
+     * If there is none, those of other interfaces, such as a VPN or one with a name not known here:
+     * they may work, and the server listens on them too.
      */
     @JvmName("usableInterfaces")
     fun usable(interfaces: List<NetworkInterface>): List<String> = usable(interfaces.mapNotNull(::read))
 
-    fun usable(interfaces: List<Interface>): List<String> = interfaces
-        .filter { it.isUp && !it.isLoopback }
+    fun usable(interfaces: List<Interface>): List<String> {
+        val candidates = interfaces.filter { it.isUp && !it.isLoopback && !it.isNamed(INTERNAL) }
+        return hosts(candidates.filter { it.isNamed(LOCAL) }).ifEmpty { hosts(candidates) }
+    }
+
+    private fun Interface.isNamed(prefixes: List<String>) = prefixes.any(name::startsWith)
+
+    private fun hosts(interfaces: List<Interface>): List<String> = interfaces
         .flatMap { it.addresses }
         .filterNot { it.isLoopbackAddress || it.isAnyLocalAddress || it.isMulticastAddress }
         .filterNot { it is Inet6Address && (it.isLinkLocalAddress || it.isSiteLocalAddress) }

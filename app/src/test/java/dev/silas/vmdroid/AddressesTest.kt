@@ -78,4 +78,33 @@ class AddressesTest {
         val shown = Addresses.usable(real)
         assertEquals(emptyList<String>(), shown.filter { it.startsWith("127.") || it.startsWith("[fe80") })
     }
+
+    @Test
+    fun onlyInterfacesOfTheLocalNetworkAreListed() {
+        val local = listOf(
+            "wlan0", "wlan1", "ap0", "swlan0", "softap0", "eth0", "rndis0", "usb0", "ncm0", "bt-pan", "bnep0", "p2p-wlan0-0",
+        ).mapIndexed { index, name -> network(name, "192.168.$index.1") }
+        val others = listOf(
+            "rmnet_data0", "ccmni0", "pdp0", "v4-rmnet_data0", "tun0", "tap0", "ipsec1", "wg0", "avf_tap_fixed", "crosvm_tap",
+            "vmnic0", "dummy0", "odd0",
+        ).mapIndexed { index, name -> network(name, "10.0.$index.1") }
+        assertEquals(List(local.size) { "192.168.$it.1" }, Addresses.usable(others + local))
+    }
+
+    @Test
+    fun otherAddressesAreBetterThanNone() {
+        val mobile = network("rmnet_data0", "10.1.2.3")
+        val vpn = network("tun0", "100.64.0.9")
+        assertEquals(listOf("10.1.2.3", "100.64.0.9"), Addresses.usable(listOf(mobile, vpn)))
+        val wifi = network("wlan0", "fe80::1")
+        assertEquals("Wi-Fi without a usable address does not count", listOf("10.1.2.3"), Addresses.usable(listOf(wifi, mobile)))
+    }
+
+    /** The VM's own network is there whenever it runs, and would hide that the phone has no other. */
+    @Test
+    fun theVmsOwnNetworkIsNeverListed() {
+        val own = listOf("avf_tap_fixed", "crosvm_tap", "vmnic0", "dummy0").map { network(it, "192.168.0.1") }
+        assertEquals(emptyList<String>(), Addresses.usable(own))
+        assertEquals(listOf("10.1.2.3"), Addresses.usable(own + network("rmnet0", "10.1.2.3")))
+    }
 }

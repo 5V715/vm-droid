@@ -3,7 +3,6 @@ package dev.silas.vmdroid
 import dev.silas.vmdroid.web.Certificate
 import dev.silas.vmdroid.web.Signalling
 import dev.silas.vmdroid.web.WebServer
-import dev.silas.vmdroid.web.browserName
 import dev.silas.vmdroid.web.login.Codes
 import dev.silas.vmdroid.web.login.Sessions
 import io.ktor.client.HttpClient
@@ -156,7 +155,7 @@ class WebServerTest {
         val response = client.post("/login") {
             header("Host", HOST)
             header("Origin", ORIGIN)
-            header("User-Agent", "Firefox\t(é) " + "x".repeat(200))
+            header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
             setBody("code=$code")
         }
         assertEquals(HttpStatusCode.NoContent, response.status)
@@ -165,17 +164,9 @@ class WebServerTest {
         assertEquals("session=$token; Secure; HttpOnly; SameSite=Strict; Path=/", cookie)
         assertTrue(sessions.valid(token))
         val view = sessions.current.value!!
-        assertEquals(browserName("Firefox\t(é) " + "x".repeat(200)), view.browser)
+        assertEquals("Firefox on Linux", view.browser)
         assertTrue(view.address.isNotEmpty())
         assertFalse(view.connected)
-    }
-
-    @Test
-    fun theBrowserNameIsShortPrintableAscii() {
-        assertEquals("Mozilla/5.0 (X11) Firefox", browserName("Mozilla/5.0 (X11)\r\n\u0000 Firefox\u007f"))
-        assertEquals("a".repeat(80), browserName("é" + "a".repeat(500)))
-        assertEquals("Unknown browser", browserName(null))
-        assertEquals("Unknown browser", browserName("\t é "))
     }
 
     @Test
