@@ -218,7 +218,7 @@ test("picture and sound are told apart", async () => {
   const { socket, peer, log, streams } = open();
   socket.open();
   await vi.advanceTimersByTimeAsync(0);
-  // Even if the phone had put both into one stream: elements that share one are kept in step.
+  // The phone's different stream ids keep them apart; the page must not join them again in one element.
   const shared = [{}];
   peer.ontrack!({ track: { kind: "audio" }, streams: shared, receiver: {} });
   peer.ontrack!({ track: { kind: "video" }, streams: shared, receiver: {} });

@@ -105,6 +105,7 @@ internal class Connection(
         val video = transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
             ?: return onEnd(this, "The browser asked for no picture.")
         video.sender.setTrack(track, false)
+        // Must differ from the sound's, or browsers hold the picture back to match it, see StreamIds.
         video.sender.streams = listOf(StreamIds.PICTURE)
         video.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
         transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }?.let(sound::attach)

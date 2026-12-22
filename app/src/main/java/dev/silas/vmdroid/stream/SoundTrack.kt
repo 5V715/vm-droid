@@ -25,6 +25,7 @@ internal class SoundTrack(
     fun attach(transceiver: RtpTransceiver) {
         val sender = transceiver.sender
         sender.setTrack(track, false)
+        // Must differ from the picture's, or browsers hold the picture back to match it, see StreamIds.
         sender.streams = listOf(StreamIds.SOUND)
         transceiver.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
         this.sender = sender

@@ -139,8 +139,8 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
     };
     connection.ontrack = (event) => {
       if (done) return;
-      // Each in a stream of its own, whatever the phone says: browsers hold the picture back to match the
-      // sound of the same stream.
+      // Browsers hold the picture back to match the sound of the same stream. What keeps the two apart is that
+      // the phone gives them different stream ids (StreamIds.kt); this only avoids joining them again here.
       const stream = new MediaStream([event.track]);
       if (event.track.kind === "video") {
         receiver = event.receiver;
