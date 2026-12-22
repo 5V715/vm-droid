@@ -160,6 +160,66 @@ class ClipboardTest(unittest.TestCase):
         self.assertIsNone(clipboard.phone)
 
 
+class PointerTest(unittest.TestCase):
+    """What the browser's absolute pointer does goes to its own device."""
+
+    def session(self, *messages):
+        """Sends the messages, disconnects, and returns what the relative and the absolute device got."""
+        device, pointer = FakeDevice(), FakeDevice()
+        display = agent.Display(lambda: subprocess.Popen(["false"]), lambda *mode: None)
+        session = agent.ControlSession(device, display, info={}, pointer=pointer)
+        ours, theirs = socket.socketpair()
+        thread = threading.Thread(target=agent.run_client, args=(theirs, session.serve))
+        thread.start()
+        agent.read_msg(ours)
+        for kind, *events in messages:
+            agent.write_msg(ours, kind, b"".join(struct.pack(">HHi", *event) for event in events))
+        ours.close()
+        thread.join(5)
+        return device.events, pointer.events
+
+    def test_abs_input_goes_to_the_pointer(self):
+        events = [(3, 0, 32768), (3, 1, 65535), (3, 0, 0), (1, 0x110, 1), (1, 0x110, 0), (2, 8, -1), (2, 6, 1), (2, 11, -120), (2, 12, 120)]
+        self.assertEqual(([], events), self.session((agent.ABS_INPUT, *events)))
+
+    def test_abs_input_rejects_other_codes(self):
+        bad = [(3, 5, 1), (3, 0, 65536), (3, 1, -1), (1, 30, 1), (1, 0x113, 1), (1, 0x110, 2), (2, 0, 5), (2, 1, 5), (0, 0, 0), (4, 4, 1)]
+        self.assertEqual(([], []), self.session((agent.ABS_INPUT, *bad)))
+        self.assertEqual(([], [(3, 0, 7)]), self.session((agent.ABS_INPUT, *bad, (3, 0, 7))))
+
+    def test_malformed(self):
+        with self.assertRaises(ConnectionError):
+            agent.parse_abs_input(bytes(7))
+
+    def test_each_device_releases_what_it_holds(self):
+        left, right = (1, 0x110, 1), (1, 0x111, 1)
+        relative, absolute = self.session((agent.INPUT, left, (1, 30, 1)), (agent.ABS_INPUT, left, right), (agent.ABS_INPUT, (1, 0x111, 0)))
+        self.assertEqual([left, (1, 30, 1), (1, 30, 0), (1, 0x110, 0)], relative)
+        self.assertEqual([left, right, (1, 0x111, 0), (1, 0x110, 0)], absolute)
+
+
+class InfoTest(unittest.TestCase):
+    def hello(self, image=None):
+        with tempfile.TemporaryDirectory() as folder:
+            gpu, version = os.path.join(folder, "gpu.json"), os.path.join(folder, "image-version")
+            with open(gpu, "w") as file:
+                json.dump({"renderer": "x", "accelerated": True, "version": 28}, file)
+            if image is not None:
+                with open(version, "wb") as file:
+                    file.write(image)
+            return json.loads(json.dumps(agent.load_info(gpu, version)))
+
+    def test_hello_has_the_version_of_the_system_disk(self):
+        info = self.hello(b"29\n")
+        self.assertEqual({"renderer": "x", "accelerated": True, "version": 28, "image": 29}, info)
+        self.assertIs(int, type(info["image"]))
+
+    def test_hello_leaves_it_out_when_unknown(self):
+        for content in (None, b"", b"\n", b"new\n", b"2.5", b"-1", b"1_0", b"\xff\xfe", "٣".encode()):
+            with self.subTest(content=content):
+                self.assertNotIn("image", self.hello(content))
+
+
 class ControlTest(unittest.TestCase):
     def test_messages_and_release_on_disconnect(self):
         device, typed, off = FakeDevice(), [], []

@@ -19,6 +19,7 @@ MAX_MESSAGE = 8 * 1024 * 1024
 HOST_CID = 2
 
 INPUT, TEXT, SHUTDOWN, START, STOP, CLIPBOARD, GAMEPAD, MIC = 1, 2, 3, 4, 5, 6, 7, 8
+ABS_INPUT = 9  # events like INPUT, for the absolute pointer
 HELLO, ERROR, AUDIO = 16, 17, 18
 GUEST_CLIPBOARD = 21  # 19 and 20 are the shared folder's, see glassvm_files.py
 MIC_ON, MIC_OFF = 22, 23  # a program in Linux started or stopped listening
@@ -26,6 +27,7 @@ MIC_ON, MIC_OFF = 22, 23  # a program in Linux started or stopped listening
 EV_SYN, EV_KEY, EV_REL, EV_ABS = 0, 1, 2, 3
 BTN_MOUSE_FIRST, BTN_MOUSE_LAST = 0x110, 0x117
 GPU_INFO = "/run/glassvm/gpu.json"
+IMAGE_VERSION = "/run/glassvm/image-version"  # of the system disk, from guest/disk/disk.sh
 DESKTOP_OK = "/run/glassvm/desktop-ok"  # tells glassvm-session that the renderer works
 
 
@@ -154,6 +156,35 @@ class UInput:
                 touched.add(device)
             for device in touched:
                 device.syn()
+
+
+# The absolute pointer has the abilities of QEMU's USB tablet, which libinput takes for a mouse that
+# says where it is. A touch screen's property or buttons would make it something else.
+POINTER_MAX = 65535
+POINTER_AXES = (0x00, 0x01)  # x, y
+POINTER_BUTTONS = (0x110, 0x111, 0x112)  # left, right, middle
+POINTER_WHEELS = (0x08, 0x06, 0x0b, 0x0c)  # vertical, horizontal, and both in 1/120 of a step
+
+
+class Pointer:
+    """The browser's mouse, which knows its place on the screen but not how far it moved."""
+
+    def __init__(self):
+        import evdev
+        from evdev import AbsInfo, ecodes
+        axis = AbsInfo(0, 0, POINTER_MAX, 0, 0, 0)
+        self.device = evdev.UInput({
+            ecodes.EV_KEY: list(POINTER_BUTTONS),
+            ecodes.EV_ABS: [(code, axis) for code in POINTER_AXES],
+            ecodes.EV_REL: list(POINTER_WHEELS),
+        }, name="VM Droid pointer")
+        self.lock = threading.Lock()
+
+    def emit(self, events):
+        with self.lock:
+            for event in events:
+                self.device.write(*event)
+            self.device.syn()
 
 
 # What the xpad driver reports for an Xbox 360 pad. Games and browsers know this one.
@@ -311,17 +342,27 @@ def parse_input(payload):
     return [event for event in struct.iter_unpack(">HHi", payload) if event[0] in (EV_KEY, EV_REL)]
 
 
+def parse_abs_input(payload):
+    if len(payload) % 8:
+        raise ConnectionError("malformed ABS_INPUT message")
+    return [event for event in struct.iter_unpack(">HHi", payload)
+            if (event[0] == EV_ABS and event[1] in POINTER_AXES and 0 <= event[2] <= POINTER_MAX)
+            or (event[0] == EV_KEY and event[1] in POINTER_BUTTONS and event[2] in (0, 1))
+            or (event[0] == EV_REL and event[1] in POINTER_WHEELS)]
+
+
 class ControlSession:
     def __init__(self, device, display, type_text=type_text, power_off=power_off, info=None, clipboard=None,
-                 gamepads=None):
+                 gamepads=None, pointer=None):
         self.clipboard = clipboard
         self.gamepads = gamepads
         self.device = device
+        self.pointer = pointer
         self.display = display
         self.type_text = type_text
         self.power_off = power_off
         self.info = info or {}
-        self.held = set()
+        self.held = {}  # device: the keys and buttons that are down on it
 
     def serve(self, sock):
         write_lock = threading.Lock()
@@ -349,7 +390,9 @@ class ControlSession:
             while True:
                 kind, payload = read_msg(sock)
                 if kind == INPUT:
-                    self._input(parse_input(payload))
+                    self._input(self.device, parse_input(payload))
+                elif kind == ABS_INPUT and self.pointer:
+                    self._input(self.pointer, parse_abs_input(payload))
                 elif kind == TEXT:
                     self.type_text(payload.decode("utf-8", "replace").replace("\0", ""))
                 elif kind == START:
@@ -368,15 +411,18 @@ class ControlSession:
             if self.clipboard:
                 self.clipboard.disconnect(send_clipboard)
             # A key held while the phone disconnects would otherwise repeat forever.
-            if self.held:
-                self.device.emit([(EV_KEY, code, 0) for code in sorted(self.held)])
-                self.held.clear()
+            for device, held in self.held.items():
+                if held:
+                    device.emit([(EV_KEY, code, 0) for code in sorted(held)])
+            self.held.clear()
 
-    def _input(self, events):
+    def _input(self, device, events):
+        held = self.held.setdefault(device, set())
         for kind, code, value in events:
             if kind == EV_KEY:
-                (self.held.add if value else self.held.discard)(code)
-        self.device.emit(events)
+                (held.add if value else held.discard)(code)
+        if events:
+            device.emit(events)
 
 
 # ---------------------------------------------------------------- sound
@@ -515,12 +561,20 @@ def classify_renderer(renderer):
     return "virgl" in name or "zink" in name
 
 
-def load_info():
+def load_info(gpu=GPU_INFO, image=IMAGE_VERSION):
     try:
-        with open(GPU_INFO) as file:
-            return json.load(file)
+        with open(gpu) as file:
+            info = json.load(file)
     except (OSError, ValueError):
-        return {"renderer": "unknown", "accelerated": False}
+        info = {"renderer": "unknown", "accelerated": False}
+    try:
+        with open(image, "rb") as file:
+            number = file.read(32).strip()
+        if number.isdigit():  # of bytes: ASCII digits only
+            info["image"] = int(number)
+    except OSError:
+        pass  # the app then does not compare
+    return info
 
 
 # ---------------------------------------------------------------- main
@@ -562,7 +616,7 @@ def boot_params():
 def main():
     params = boot_params()
     tcp = params.get("listen") == "tcp"
-    device = UInput()
+    device, pointer = UInput(), Pointer()
     display = Display(lambda: start_presenter(params["fb"], params["fbsize"]))
     info = {"version": 1, **load_info()}
     log(f"ready, renderer: {info.get('renderer')}")
@@ -573,8 +627,8 @@ def main():
     clipboard = Clipboard()
     clipboard.watch()
     gamepads = Gamepads()
-    accept_loop(server,
-                lambda sock: ControlSession(device, display, info=info, clipboard=clipboard, gamepads=gamepads).serve(sock), tcp)
+    accept_loop(server, lambda sock: ControlSession(device, display, info=info, clipboard=clipboard, gamepads=gamepads,
+                                                    pointer=pointer).serve(sock), tcp)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ data class GuestInfo(
 
     companion object {
         /** The content of guest/overlay/etc/glassvm/version. */
-        const val NEEDED_VERSION = 27
+        const val NEEDED_VERSION = 28
 
         /** Takes the HELLO's `image` as the JSON parser gave it. */
         fun imageVersion(value: Any?): Int? = (value as? Int)?.takeIf { it in 1..100_000 }

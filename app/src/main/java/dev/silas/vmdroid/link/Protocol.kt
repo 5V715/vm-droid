@@ -17,6 +17,9 @@ object Protocol {
     const val SHUTDOWN = 3
     const val START = 4
     const val STOP = 5
+
+    /** The browser's mouse, which says where it is: events like INPUT, for the absolute pointer. */
+    const val ABS_INPUT = 9
     const val HELLO = 16
     const val ERROR = 17
 
@@ -60,6 +63,9 @@ object Protocol {
 
     /** u16 length and recovery key, u16 length and new disk key, which may be empty. */
     const val DISK_RECOVER = 29
+
+    /** Only from the browser to the app: u16 width and u16 height of its window. Never sent to the guest. */
+    const val SIZE = 30
 
     class Message(val type: Int, val payload: ByteArray)
 

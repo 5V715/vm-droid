@@ -40,9 +40,10 @@ PHONE.mkdir()
 class Machine:
     """One boot of the VM."""
 
-    def __init__(self, name, data=DATA, system=SYSTEM):
+    def __init__(self, name, data=DATA, system=SYSTEM, version=VERSION):
         print(f"\n==== {name}", flush=True)
         self.start = time.time()
+        self.version = version  # of the system disk
         self.console = OUT / f"console-disk-{name}.log"
         self.qemu = subprocess.Popen([
             "qemu-system-aarch64", "-M", "virt", "-cpu", "cortex-a72", "-smp", "4", "-m", "3072", "-nographic",
@@ -84,6 +85,7 @@ class Machine:
                 threading.Thread(target=self.share_folder, daemon=True).start()
                 info = json.loads(info)
                 self.say("HELLO", info)
+                assert type(info.get("image")) is int and info["image"] == self.version, "HELLO has the wrong image version"
                 return info
             except OSError:
                 time.sleep(2)
@@ -245,7 +247,7 @@ def newer_system():
 def update():
     """A newer system disk replaces what the project owns, and nothing else."""
     newer_system()
-    with Machine("5-update", system=NEWER) as vm:
+    with Machine("5-update", system=NEWER, version=VERSION + 1) as vm:
         with fake_phone.DiskLink(STREAM) as link:
             assert link.state() == "locked"
             progress = accepted(link, DISK_UNLOCK, NEW_KEY)
