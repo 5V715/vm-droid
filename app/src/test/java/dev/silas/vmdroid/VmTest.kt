@@ -1,6 +1,10 @@
 package dev.silas.vmdroid
 
+import android.os.ParcelFileDescriptor
 import dev.silas.vmdroid.avf.GpuBackend
+import dev.silas.vmdroid.avf.VmSpec
+import dev.silas.vmdroid.vm.DataDisk
+import dev.silas.vmdroid.vm.DiskOpen
 import dev.silas.vmdroid.vm.Fallback
 import dev.silas.vmdroid.vm.GraphicsChoice
 import dev.silas.vmdroid.vm.GuestImage
@@ -15,6 +19,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -93,19 +98,19 @@ class GuestImageTest {
     private val good get() = zip("vmlinuz" to byteArrayOf(1), "initrd.img" to byteArrayOf(2), "rootfs.img" to disk)
 
     @Test
-    fun `installs the files and grows the disk`() {
+    fun `installs the files and leaves the disk at its size`() {
         val image = GuestImage(folder.root)
         assertFalse(image.isInstalled)
-        image.install(good.inputStream(), diskSize = 1_000_000)
+        image.install(good.inputStream())
         assertTrue(image.isInstalled)
-        assertArrayEquals(disk.copyOf(1_000_000), image.disk.readBytes())
+        assertArrayEquals(disk, image.disk.readBytes())
         assertEquals(3, folder.root.list()!!.size)
     }
 
     @Test
     fun `a wrong, incomplete or damaged zip leaves the installed image alone`() {
         val image = GuestImage(folder.root)
-        image.install(good.inputStream(), diskSize = 0)
+        image.install(good.inputStream())
         val damaged = good.also { it[good.size / 4] = (it[good.size / 4] + 1).toByte() }
         val bad = listOf(
             zip("../rootfs.img" to byteArrayOf(9)),
@@ -115,10 +120,92 @@ class GuestImageTest {
             byteArrayOf(1, 2, 3),
         )
         for (data in bad) {
-            assertThrows(IOException::class.java) { image.install(data.inputStream(), diskSize = 0) }
+            assertThrows(IOException::class.java) { image.install(data.inputStream()) }
             assertArrayEquals(byteArrayOf(1), image.kernel.readBytes())
             assertArrayEquals(disk, image.disk.readBytes())
             assertEquals(3, folder.root.list()!!.size)
         }
+    }
+
+    @Test
+    fun `importing does not touch the data disk`() {
+        val data = DataDisk(folder.root)
+        data.create(1_000)
+        data.file.writeBytes(byteArrayOf(5))
+        data.markInstalled()
+        GuestImage(folder.root).install(good.inputStream())
+        assertArrayEquals(byteArrayOf(5), data.file.readBytes())
+        assertTrue(data.installed)
+    }
+}
+
+class DataDiskTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val disk by lazy { DataDisk(folder.root) }
+    private val key = ByteArray(64)
+    private val install = DiskOpen.Install(key, "recovery")
+    private val gib = 1L shl 30
+
+    @Test
+    fun `is created sparse, never over an existing one, and erased with its mark`() {
+        disk.create(16 * gib)
+        assertEquals(16 * gib, disk.file.length())
+        assertFalse(disk.installed)
+        assertThrows(IOException::class.java) { disk.create(8 * gib) }
+        assertEquals(16 * gib, disk.file.length())
+        disk.markInstalled()
+        assertTrue(DataDisk(folder.root).installed)
+        disk.erase()
+        assertFalse(disk.installed)
+        assertFalse(disk.file.exists())
+        disk.erase()
+    }
+
+    @Test
+    fun `an install needs the size of the image and 1 GiB more`() {
+        val problem = assertThrows(IOException::class.java) { disk.prepare(install, 8 * gib, 3 * gib) { 4 * gib - 1 } }
+        assertEquals("Installing Linux needs 4.0 GiB of free space on the phone, and only 3.9 GiB are free.", problem.message)
+        assertFalse(disk.file.exists())
+        disk.prepare(install, 8 * gib, 3 * gib) { 4 * gib }
+        assertEquals(8 * gib, disk.file.length())
+        // A disk that is there already is used as it is.
+        disk.prepare(install, 16 * gib, 3 * gib) { 0 }
+        assertEquals(8 * gib, disk.file.length())
+    }
+
+    @Test
+    fun `a missing disk is never replaced for a stored or a recovery key`() {
+        for (how in listOf(DiskOpen.Unlock(key), DiskOpen.Recover("recovery", key))) {
+            val problem = assertThrows(IOException::class.java) { disk.prepare(how, 8 * gib, gib) { 100 * gib } }
+            assertEquals("The Linux disk is missing. Nothing was started.", problem.message)
+        }
+        assertFalse(disk.file.exists())
+    }
+
+    @Test
+    fun `an installed disk is not installed again, even when it is missing`() {
+        disk.markInstalled()
+        assertThrows(IOException::class.java) { disk.prepare(install, 8 * gib, gib) { 100 * gib } }
+        assertFalse(disk.file.exists())
+    }
+}
+
+class VmSpecTest {
+    /** Android's classes have no working constructors here, and the boot parameters don't use this one. */
+    private fun descriptor(): ParcelFileDescriptor {
+        val type = Class.forName("sun.misc.Unsafe")
+        val unsafe = type.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
+        return type.getMethod("allocateInstance", Class::class.java)
+            .invoke(unsafe, ParcelFileDescriptor::class.java) as ParcelFileDescriptor
+    }
+
+    @Test
+    fun bootParamsUseTheMapper() {
+        val file = File("unused")
+        val params = VmSpec(file, file, file, file, 3072, GpuBackend.SOFTWARE, "de", descriptor(), 32L shl 20).bootParams
+        assertTrue("root=/dev/mapper/vmdroid" in params)
+        assertTrue("glassvm.data=/dev/vdb" in params)
+        assertFalse(params.any { it.startsWith("root=/dev/vda") })
     }
 }

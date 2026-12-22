@@ -6,7 +6,7 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.zip.ZipInputStream
 
-/** The kernel, initrd and disk of the VM, kept in the app's private storage. */
+/** The kernel, initrd and system disk of the VM, kept in the app's private storage. */
 class GuestImage(private val directory: File) {
     val kernel = File(directory, "vmlinuz")
     val initrd = File(directory, "initrd.img")
@@ -15,10 +15,12 @@ class GuestImage(private val directory: File) {
     val isInstalled: Boolean get() = FILES.all { File(directory, it).isFile }
 
     /**
-     * Installs `vm-droid-guest.zip`. This replaces the VM's disk, including the user's files in it.
+     * Installs `vm-droid-guest.zip`. What Linux stores is on the [DataDisk], which this does not touch: the
+     * guest updates it from a newer system disk at its next start.
+     *
      * Nothing is replaced until the whole zip was read and its checksums matched.
      */
-    fun install(zip: InputStream, diskSize: Long = DISK_SIZE, onProgress: (Long) -> Unit = {}) {
+    fun install(zip: InputStream, onProgress: (Long) -> Unit = {}) {
         val staging = File(directory, "incoming")
         staging.deleteRecursively()
         if (!staging.mkdirs()) throw IOException("cannot create $staging")
@@ -39,8 +41,6 @@ class GuestImage(private val directory: File) {
             }
             val missing = FILES - seen
             if (missing.isNotEmpty()) throw IOException("This is not a VM Droid image (${missing.joinToString()} missing)")
-            // The guest grows its file system to this size at boot. The file stays sparse.
-            RandomAccessFile(File(staging, "rootfs.img"), "rw").use { if (it.length() < diskSize) it.setLength(diskSize) }
             for (name in FILES) {
                 if (!File(staging, name).renameTo(File(directory, name))) throw IOException("cannot install $name")
             }
@@ -70,7 +70,6 @@ class GuestImage(private val directory: File) {
 
     companion object {
         val FILES = setOf("vmlinuz", "initrd.img", "rootfs.img")
-        const val DISK_SIZE = 16L * 1024 * 1024 * 1024
         private const val BLOCK = 64 * 1024
     }
 }

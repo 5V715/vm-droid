@@ -33,13 +33,21 @@ class VmService : Service() {
         if (intent?.action == ACTION_STOP) {
             vm.stop()
             if (vm.state.value is VmState.Off) stopSelf()
-        } else if (vmDroid.imports.state.value.bytes == null && vm.start(vmDroid.settings.current.value.vm) { main.post(::stopSelf) }) {
+        } else if (vmDroid.imports.state.value.bytes == null && startVm()) {
             if (!wakeLock.isHeld) wakeLock.acquire()
         } else if (vm.state.value is VmState.Off) {
             stopSelf()
         }
         return START_NOT_STICKY
     }
+
+    private fun startVm(): Boolean {
+        val keys = startKeys() ?: return false
+        return vmDroid.vm.start(vmDroid.settings.current.value.vm, keys, onDiskOpened = {}) { main.post(::stopSelf) }
+    }
+
+    /** Nothing makes the keys yet, so nothing starts. The start flow will, and commit a new key in onDiskOpened. */
+    private fun startKeys(): StartKeys? = null
 
     override fun onDestroy() {
         if (wakeLock.isHeld) wakeLock.release()

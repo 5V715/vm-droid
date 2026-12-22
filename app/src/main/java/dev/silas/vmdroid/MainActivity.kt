@@ -14,7 +14,6 @@ import androidx.lifecycle.lifecycleScope
 import dev.silas.vmdroid.avf.Setup
 import dev.silas.vmdroid.avf.SetupCheck
 import dev.silas.vmdroid.ui.VmDroidScreen
-import dev.silas.vmdroid.vm.VmService
 import dev.silas.vmdroid.vm.VmState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,6 +22,7 @@ import kotlinx.coroutines.withContext
 /** What the screen shows besides the VM's own state. */
 class UiState {
     var checks by mutableStateOf<List<SetupCheck>>(emptyList())
+    var notice by mutableStateOf<String?>(null)
 }
 
 class MainActivity : FragmentActivity() {
@@ -63,14 +63,14 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** Asks once per app start for notifications, then starts whatever the answer was. */
+    /** Asks once per app start for notifications. Starting itself waits for the start flow, which makes the keys. */
     fun startVm() {
         val granted = android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!askedNotifications && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != granted) {
             askedNotifications = true
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            VmService.start(this)
+            ui.notice = "Starting needs the fingerprint setup that is not built yet"
         }
     }
 

@@ -81,6 +81,7 @@ private fun StatusHeader(activity: MainActivity) {
         Column(Modifier.weight(1f)) {
             Text(title(state), style = MaterialTheme.typography.titleLarge)
             GraphicsLine(state)
+            activity.ui.notice?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         }
         when (state) {
             is VmState.Off -> Button(activity::startVm, enabled = ready) { Text("Start") }
@@ -93,6 +94,7 @@ private fun StatusHeader(activity: MainActivity) {
 private fun title(state: VmState) = when (state) {
     is VmState.Off -> "Linux is off"
     is VmState.Booting -> "Starting Linux"
+    is VmState.Opening -> "Opening the Linux disk" + (state.progress?.let { ", $it %" } ?: "")
     is VmState.Running -> if (state.guest == null) "Reconnecting to Linux" else "Linux is running"
     VmState.Stopping -> "Shutting down"
 }
@@ -103,6 +105,7 @@ private fun GraphicsLine(state: VmState) {
     val (text, problem) = when (state) {
         is VmState.Off -> (state.problem ?: return) to true
         is VmState.Booting -> "Trying ${state.gpu.label} graphics" to false
+        is VmState.Opening -> "Trying ${state.gpu.label} graphics" to false
         is VmState.Running -> {
             val guest = state.guest ?: return
             if (guest.isOld) "The Linux image is older than the app. Please import the new one." to true
@@ -163,7 +166,7 @@ private fun ImageImport(activity: MainActivity) {
             Text("Importing, ${progress / 1_000_000} MB", style = MaterialTheme.typography.bodySmall)
             LinearProgressIndicator(Modifier.fillMaxWidth())
         } else {
-            Text("Choose vm-droid-guest.zip. Linux can use up to 16 GB on this phone.", style = MaterialTheme.typography.bodySmall)
+            Text("Choose vm-droid-guest.zip.", style = MaterialTheme.typography.bodySmall)
             image.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             OutlinedButton(
                 { if (image.installed) confirm = true else activity.chooseImage() },
@@ -175,7 +178,7 @@ private fun ImageImport(activity: MainActivity) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Replace the Linux image?") },
-            text = { Text("This deletes everything stored in Linux, including your files and installed programs.") },
+            text = { Text("Your files and installed programs stay. Linux is updated from a newer image when it starts.") },
             confirmButton = {
                 TextButton({
                     confirm = false

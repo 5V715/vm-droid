@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.Build
+import android.os.StatFs
 import android.system.Os
 import android.system.OsConstants
 import dev.silas.vmdroid.avf.Avf
@@ -17,6 +18,8 @@ import dev.silas.vmdroid.files.AndroidTree
 import dev.silas.vmdroid.files.FileServer
 import dev.silas.vmdroid.link.AudioLink
 import dev.silas.vmdroid.link.ClipboardSync
+import dev.silas.vmdroid.link.DiskLink
+import dev.silas.vmdroid.link.DiskResult
 import dev.silas.vmdroid.link.FileLink
 import dev.silas.vmdroid.link.CancellableInput
 import dev.silas.vmdroid.link.ControlLink
@@ -34,6 +37,9 @@ sealed interface VmState {
     data class Off(val problem: String? = null) : VmState
     data class Booting(val gpu: GpuBackend) : VmState
 
+    /** The guest opens its disk. [progress] is a percentage while it installs or updates Linux. */
+    data class Opening(val gpu: GpuBackend, val progress: Int?) : VmState
+
     /** [guest] is null while the link to the guest is down. */
     data class Running(val gpu: GpuBackend, val guest: GuestInfo?) : VmState
     data object Stopping : VmState
@@ -41,13 +47,17 @@ sealed interface VmState {
 
 data class DisplayMode(val width: Int, val height: Int, val fps: Int)
 
-data class VmSettings(val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String)
+data class VmSettings(val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String, val diskGib: Int)
+
+/** The disk could not be opened. That is no fault of the GPU mode, so no other one is tried. */
+private class DiskProblem(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Owns the one VM. Every start runs on its own thread until the VM has ended. */
 class VmController(
     private val context: Context,
     private val avf: Avf,
     private val image: GuestImage,
+    private val dataDisk: DataDisk,
     private val store: SettingsStore,
 ) {
     private val mutableState = MutableStateFlow<VmState>(VmState.Off())
@@ -103,12 +113,21 @@ class VmController(
     private val mutableFramebuffer = MutableStateFlow<SharedFramebuffer?>(null)
     val framebuffer: StateFlow<SharedFramebuffer?> = mutableFramebuffer
 
-    /** Returns false if a VM is already active. [onEnd] runs when it is off again. */
-    fun start(settings: VmSettings, onEnd: () -> Unit): Boolean {
+    /**
+     * Returns false if a VM is already active. [onEnd] runs when it is off again.
+     *
+     * Takes over [keys] and clears them in every case, at the latest when the VM is off.
+     * [onDiskOpened] runs once, on the VM's thread, when the guest has first opened the disk with them:
+     * only then is a new key worth storing. If it throws, the start fails.
+     */
+    fun start(settings: VmSettings, keys: StartKeys, onDiskOpened: () -> Unit, onEnd: () -> Unit): Boolean {
         val candidates = Fallback.candidates(settings.graphics, store.brokenGpuModes.value)
         val backend = candidates.first()
         synchronized(this) {
-            if (mutableState.value !is VmState.Off) return false
+            if (mutableState.value !is VmState.Off) {
+                keys.clear()
+                return false
+            }
             stopRequested = false
             forceOff = false
             mutableState.value = VmState.Booting(backend)
@@ -118,10 +137,14 @@ class VmController(
         thread(name = "vm") {
             var problem: String? = null
             try {
-                problem = runUntilOff(settings, candidates)
+                dataDisk.prepare(keys.open, settings.diskGib * DataDisk.GIB, image.disk.length()) {
+                    StatFs(dataDisk.file.parent).availableBytes
+                }
+                problem = runUntilOff(settings, candidates, keys, onDiskOpened)
             } catch (e: Exception) {
                 problem = e.message ?: e.toString()
             } finally {
+                keys.clear()
                 problem?.let(::log)
                 synchronized(this) { mutableState.value = VmState.Off(problem) }
                 onEnd()
@@ -130,24 +153,32 @@ class VmController(
         return true
     }
 
-    private fun runUntilOff(settings: VmSettings, candidates: List<GpuBackend>): String? {
+    private fun runUntilOff(
+        settings: VmSettings, candidates: List<GpuBackend>, keys: StartKeys, onDiskOpened: () -> Unit,
+    ): String? {
         var backend = candidates.first()
         while (true) {
             log("starting with ${backend.label} graphics")
             mutableState.update { if (it == VmState.Stopping) it else VmState.Booting(backend) }
             var failure: String? = null
+            var diskFailed = false
             val startedAt = System.currentTimeMillis()
             val outcome = try {
-                runOnce(settings, backend)
+                runOnce(settings, backend, keys, onDiskOpened)
+            } catch (e: DiskProblem) {
+                failure = e.message
+                diskFailed = true
+                NOT_ANSWERED
             } catch (e: Exception) {
                 failure = e.message ?: e.toString()
                 log("start failed: $failure")
-                Outcome(answered = false, accelerated = false, clean = false, secondsUp = 0)
+                NOT_ANSWERED
             }
             // Also after a normal end: Android logs there why GPU memory was refused, for example.
             Thread.sleep(SYSTEM_LOG_DELAY_MS)
             SystemLog.read(startedAt).forEach { log("system: $it") }
             if (stopRequested) return null
+            if (diskFailed) return failure
 
             val broken = Fallback.isBroken(backend, outcome)
             // An exception comes from the app or Android, and says nothing about the GPU mode.
@@ -162,23 +193,25 @@ class VmController(
                     else -> null
                 }
             }
+            if (keys.cleared) return "Linux stopped. Starting it again needs the fingerprint again."
             log("${backend.label} does not work here, trying ${next.label}")
             backend = next
         }
     }
 
     /** Runs the VM until it ends, or until it is clear that Linux can't use the GPU mode. */
-    private fun runOnce(settings: VmSettings, backend: GpuBackend): Outcome {
+    private fun runOnce(settings: VmSettings, backend: GpuBackend, keys: StartKeys, onDiskOpened: () -> Unit): Outcome {
         val guestInfo = AtomicReference<GuestInfo>()
         val answeredAt = AtomicLong()
         // The first answer decides. Later ones may come from a desktop that restarted in software.
         fun rejected() = backend.isGpu && guestInfo.get()?.accelerated == false
+        fun secondsUp() = if (guestInfo.get() == null) 0 else (System.nanoTime() - answeredAt.get()) / 1_000_000_000
         val memory = mutableFramebuffer.value ?: SharedFramebuffer.create().also { mutableFramebuffer.value = it }
         memory.reset()
         val running = avf.start(
             VmSpec(
-                image.kernel, image.initrd, image.disk, settings.memoryMib, backend, settings.keyboardLayout,
-                memory.descriptor, SharedFramebuffer.SIZE,
+                image.kernel, image.initrd, image.disk, dataDisk.file, settings.memoryMib, backend,
+                settings.keyboardLayout, memory.descriptor, SharedFramebuffer.SIZE,
             ),
             ::log,
         )
@@ -191,12 +224,19 @@ class VmController(
             // Both streams must be drained, or the VM blocks when their pipes are full.
             collect("console", running.consoleOutput(), collectors)
             collect("crosvm", running.logOutput(), collectors)
+            // Nothing else in the guest runs before that. A guest without its disk needs no shutdown.
+            if (!openDisk(running, backend, keys, onDiskOpened)) return NOT_ANSWERED
             control = ControlLink(running::connect, { guest ->
                 if (guest != null) {
-                    if (guestInfo.compareAndSet(null, guest)) answeredAt.set(System.nanoTime())
+                    // The time first: the other threads take a guest's presence to mean that it is set.
+                    if (guestInfo.get() == null) answeredAt.set(System.nanoTime())
+                    val first = guestInfo.compareAndSet(null, guest)
                     if (!rejected()) displayMode?.let(::sendDisplayMode)
                     log("Linux is up, renderer: ${guest.renderer}, image ${guest.version}")
                     if (guest.isOld) log("The Linux image is older than the app. Import the one that came with it.")
+                    if (first && store.isOlderImage(guest.version)) {
+                        log("This Linux image is older than the installed system. Import the newer image again.")
+                    }
                     clipboard.reset()
                     checkPhoneClipboard(force = true)
                 }
@@ -208,7 +248,11 @@ class VmController(
             link = control
             control.start()
             files.start()
-            while (running.isRunning && !stopRequested && !rejected()) Thread.sleep(POLL_MS)
+            while (running.isRunning && !stopRequested && !rejected()) {
+                // From here on the VM is not restarted unasked, so the keys have done their work.
+                if (!keys.cleared && secondsUp() >= Fallback.TRIAL_SECONDS) keys.clear()
+                Thread.sleep(POLL_MS)
+            }
             if (stopRequested || rejected()) {
                 // Cutting the power can damage the file system. So a guest that is still booting or
                 // reconnecting gets the time too, and the request is repeated until it arrives.
@@ -224,7 +268,7 @@ class VmController(
                 answered = up != null,
                 accelerated = up?.accelerated == true,
                 clean = running.isRunning || running.endedCleanly(),
-                secondsUp = if (up == null) 0 else (System.nanoTime() - answeredAt.get()) / 1_000_000_000,
+                secondsUp = secondsUp(),
             )
         } finally {
             link = null
@@ -234,6 +278,44 @@ class VmController(
             running.kill()
             collectors.forEach { it.cancel() }
         }
+    }
+
+    /**
+     * Returns whether the disk is open. If not, the VM has ended or is to be turned off; a guest that
+     * refuses is a [DiskProblem].
+     */
+    private fun openDisk(running: RunningVm, backend: GpuBackend, keys: StartKeys, onDiskOpened: () -> Unit): Boolean {
+        val how = keys.open
+        var working = false
+        val link = DiskLink({ port -> running.connect(port).also { showOpening(backend, null) } }, ::log)
+        val result = link.open(how, dataDisk.installed, { running.isRunning && !stopRequested }) { percent ->
+            working = true
+            showOpening(backend, percent)
+        }
+        if (result is DiskResult.Failed) {
+            if (stopRequested) return false
+            // A VM that ends this early may have failed because of the GPU mode, as at any time before
+            // Linux is up. But not one that was already busy installing or updating.
+            if (!running.isRunning && !working) return false
+            throw DiskProblem(result.message)
+        }
+        try {
+            // Before the key is stored: a disk that is not known as installed could be formatted.
+            if (how is DiskOpen.Install) {
+                dataDisk.markInstalled()
+                store.forgetImageVersion()
+            }
+            if (keys.opened()) onDiskOpened()
+        } catch (e: Exception) {
+            throw DiskProblem("The Linux disk is open, but the phone could not store its key: ${e.message ?: e}", e)
+        }
+        // The desktop takes a while to come up, and "100 %" would look stuck.
+        mutableState.update { if (it is VmState.Opening) VmState.Booting(backend) else it }
+        return true
+    }
+
+    private fun showOpening(backend: GpuBackend, progress: Int?) {
+        mutableState.update { if (it is VmState.Booting || it is VmState.Opening) VmState.Opening(backend, progress) else it }
     }
 
     fun stop() {
@@ -246,6 +328,7 @@ class VmController(
 
     /** Like pulling the plug, for when Linux hangs while it shuts down. */
     fun forceOff() {
+        stop()
         forceOff = true
     }
 
@@ -290,6 +373,7 @@ class VmController(
 
     private companion object {
         const val POLL_MS = 300L
+        val NOT_ANSWERED = Outcome(answered = false, accelerated = false, clean = false, secondsUp = 0)
 
         /** Crash reports reach the system log a moment after the process has died. */
         const val SYSTEM_LOG_DELAY_MS = 1000L

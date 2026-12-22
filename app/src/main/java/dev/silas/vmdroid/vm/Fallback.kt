@@ -18,7 +18,7 @@ data class Outcome(val answered: Boolean, val accelerated: Boolean, val clean: B
 
 object Fallback {
     /** A GPU mode that crashes later than this has been in use, so the VM is not restarted unasked. */
-    private const val TRIAL_SECONDS = 60L
+    const val TRIAL_SECONDS = 60L
 
     /** Leaves out the GPU modes that are known not to work. Software is always left. */
     fun candidates(choice: GraphicsChoice, broken: Set<String>): List<GpuBackend> =

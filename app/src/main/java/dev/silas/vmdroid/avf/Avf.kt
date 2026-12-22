@@ -75,7 +75,10 @@ enum class GpuBackend(
 data class VmSpec(
     val kernel: File,
     val initrd: File,
+    /** What a new install or an update is copied from. The VM can only read it. */
     val disk: File,
+    /** The encrypted disk that Linux runs from. */
+    val dataDisk: File,
     val memoryMib: Int,
     val gpu: GpuBackend,
     val keyboardLayout: String,
@@ -89,7 +92,8 @@ data class VmSpec(
 
     val bootParams: List<String>
         get() = listOf(
-            "root=/dev/vda", "rw", "console=ttyS0",
+            // The initramfs opens the data disk under this name, with the key that DiskLink sends.
+            "root=/dev/mapper/vmdroid", "glassvm.data=/dev/vdb", "rw", "console=ttyS0",
             // The serial console is slow, and several starts have to fit into the log.
             "quiet", "loglevel=4", "systemd.show_status=false",
             // Keeps Linux away from the display memory and everything above it.
@@ -141,7 +145,7 @@ class Avf(private val context: Context) {
         val config = buildConfig(spec)
         val hook = MemoryHook.install()
         hook.region = spec
-        // AVF stores the config under the VM's name. The disk is our own file and is not affected.
+        // AVF stores the config under the VM's name. The disks are our own files and are not affected.
         runCatching { call(manager, "delete", VM_NAME) }
         val vm = call(manager, "create", VM_NAME, config) ?: throw AvfException("AVF returned no VM")
         val stopReason = CompletableFuture<Int>()
@@ -167,7 +171,9 @@ class Avf(private val context: Context) {
         call(image, "setKernelPath", spec.kernel.path)
         call(image, "setInitrdPath", spec.initrd.path)
         val diskClass = Class.forName("$PACKAGE.VirtualMachineCustomImageConfig\$Disk")
-        call(image, "addDisk", invoke(find(diskClass, "RWDisk", 1), null, spec.disk.path))
+        // The order decides the names in Linux: /dev/vda, then /dev/vdb.
+        call(image, "addDisk", invoke(find(diskClass, "RODisk", 1), null, spec.disk.path))
+        call(image, "addDisk", invoke(find(diskClass, "RWDisk", 1), null, spec.dataDisk.path))
         spec.bootParams.forEach { call(image, "addParam", it) }
         call(image, "useNetwork", spec.gpu.hasNetwork)
         if (spec.gpu.hasGpuDevice) call(image, "setGpuConfig", gpuConfig(spec.gpu))
