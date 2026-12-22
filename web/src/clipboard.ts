@@ -85,14 +85,34 @@ const same = (text: string, other: string | null) =>
 
 /**
  * What tells a text on the computer from another: the text, or for one too large to keep its length and
- * a digest (FNV-1a).
+ * a digest (FNV-1a). The clipboard is looked at with every key and click, so the digest is only made when
+ * the length does not tell the two apart. Until then the large text is kept after all.
  */
-function mark(text: string): string {
-  const plain = text.replace(/\r\n/g, "\n");
-  if (plain.length <= CLIPBOARD_LIMIT) return plain;
-  let digest = 0x811c9dc5;
-  for (let at = 0; at < plain.length; at++) digest = Math.imul(digest ^ plain.charCodeAt(at), 0x01000193);
-  return `\0${plain.length}:${digest >>> 0}`;
+class Mark {
+  private readonly length: number;
+  private text: string | null;
+  private digested = 0;
+
+  constructor(text: string) {
+    this.text = text.replace(/\r\n/g, "\n");
+    this.length = this.text.length;
+  }
+
+  equals(other: Mark): boolean {
+    if (this === other) return true;
+    if (this.length !== other.length) return false;
+    return this.length <= CLIPBOARD_LIMIT ? this.text === other.text : this.digest() === other.digest();
+  }
+
+  private digest(): number {
+    if (this.text !== null) {
+      let digest = 0x811c9dc5;
+      for (let at = 0; at < this.length; at++) digest = Math.imul(digest ^ this.text.charCodeAt(at), 0x01000193);
+      this.digested = digest;
+      this.text = null;
+    }
+    return this.digested;
+  }
 }
 
 export interface ClipboardEnvironment {
@@ -120,7 +140,7 @@ export class PageClipboard {
   /** What this computer's clipboard holds, as far as the page knows. */
   private known: string | null = null;
   /** The mark of what was last seen there, sent or not. */
-  private seen: string | null = null;
+  private seen: Mark | null = null;
   private latest: string | null = null;
   /** Linux's text that waits for the focus. */
   private unwritten: string | null = null;
@@ -128,7 +148,7 @@ export class PageClipboard {
   private reading: Promise<boolean> | null = null;
   private received = 0;
   /** The mark of the last text that was too long, so that it is told once and not at every key. */
-  private refused: string | null = null;
+  private refused: Mark | null = null;
 
   constructor(private readonly environment: ClipboardEnvironment) {
     if (!environment.api?.readText || !environment.api.writeText) return;
@@ -155,9 +175,9 @@ export class PageClipboard {
 
   /** A paste event's text. True if it is too long to send. */
   pasted(text: string): boolean {
-    this.seen = mark(text);
+    this.seen = new Mark(text);
     // The caller tells, for this paste.
-    return this.offer(text, false);
+    return this.offer(text, this.seen, false);
   }
 
   /** A paste was not passed on to Linux. */
@@ -220,8 +240,8 @@ export class PageClipboard {
     }
     // Against what was last seen, not what was sent: not all of it can be. An image, say, reads as no
     // text and is newer all the same.
-    const now = mark(text);
-    const newer = this.seen === null ? text !== "" : now !== this.seen;
+    const now = new Mark(text);
+    const newer = this.seen === null ? text !== "" : !now.equals(this.seen);
     this.seen = now;
     if (newer) this.unwritten = null;
     else if (this.unwritten !== null) {
@@ -229,22 +249,22 @@ export class PageClipboard {
       await this.write();
       return false;
     }
-    return this.offer(text);
+    return this.offer(text, now);
   }
 
   private wrote(text: string) {
     this.known = text;
-    this.seen = mark(text);
+    this.seen = new Mark(text);
   }
 
   /** Sends [text] unless the computer's clipboard is known to hold it already. True if it is too long. */
-  private offer(text: string, tell = true): boolean {
+  private offer(text: string, mark: Mark, tell = true): boolean {
     if (!text) return false;
-    if (this.refused !== null && mark(text) === this.refused) return true;
+    if (this.refused !== null && mark.equals(this.refused)) return true;
     if (same(text, this.known)) return false;
     const messages = clipboardMessages(text);
     if (!messages) {
-      this.refused = mark(text);
+      this.refused = mark;
       if (tell) this.environment.tooLong();
       return true;
     }

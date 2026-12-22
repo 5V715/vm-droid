@@ -485,3 +485,32 @@ test("a refused Cmd+V is no tap of Super in Linux", async () => {
     expect(take()).toEqual(["MetaLeft+", "ControlLeft+", "ControlLeft-", "MetaLeft-"]);
   }
 });
+
+test("a very large clipboard is digested once per look, and not at all when its length says enough", async () => {
+  const { clipboard, computer, tooLong } = await page();
+  const { imul } = Math;
+  let steps = 0;
+  Math.imul = (a, b) => (steps++, imul(a, b));
+  const looked = async () => {
+    steps = 0;
+    await clipboard.sync();
+    return steps;
+  };
+  try {
+    const size = CLIPBOARD_LIMIT + 1;
+    computer.text = "a".repeat(size);
+    expect(await looked()).toBe(0);
+    // The first look's text is digested now, and let go.
+    expect(await looked()).toBe(2 * size);
+    expect(await looked()).toBe(size);
+    expect(tooLong()).toBe(1);
+    computer.text = "a".repeat(size + 1);
+    expect(await looked()).toBe(0);
+    expect(tooLong()).toBe(2);
+    computer.text = "a".repeat(size) + "b";
+    expect(await looked()).toBe(2 * (size + 1));
+    expect(tooLong()).toBe(3);
+  } finally {
+    Math.imul = imul;
+  }
+});
