@@ -52,6 +52,7 @@ browser on the same Wi-Fi.
 
 ## Single checks
 
+- [ ] The logo (a phone inside a screen) shows on the launcher icon without cut corners, follows the wallpaper colours with themed icons on, is legible as the notification icon in the status bar, and is the browser tab's icon.
 - [ ] Creating or opening the disk key shows the fingerprint prompt ("Unlock Linux").
 - [ ] Cancelling the prompt keeps the VM off.
 - [ ] After enrolling a new fingerprint, starting leads to the recovery screen.

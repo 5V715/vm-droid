@@ -91,6 +91,7 @@ class WebServerTest {
         "app.js" to "go()".toByteArray(),
         "font.woff2" to byteArrayOf(1),
         "data.bin" to byteArrayOf(2),
+        "favicon.svg" to "<svg/>".toByteArray(),
         ".hidden" to byteArrayOf(3),
     )
     private val certificate by lazy { Certificate.loadOrCreate(File(folder.root, "web.p12"), "pw".toCharArray()) }
@@ -146,6 +147,7 @@ class WebServerTest {
         val script = client.get("/assets/app.js")
         assertEquals("go()", script.bodyAsText())
         assertEquals("text/javascript; charset=utf-8", script.headers["Content-Type"]?.lowercase())
+        assertEquals("image/svg+xml", client.get("/assets/favicon.svg").headers["Content-Type"])
         assertEquals("font/woff2", client.get("/assets/font.woff2").headers["Content-Type"])
         assertEquals("application/octet-stream", client.get("/assets/data.bin").headers["Content-Type"])
     }

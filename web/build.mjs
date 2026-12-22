@@ -17,4 +17,4 @@ await build({
   target: "es2020",
   logLevel: "warning",
 });
-for (const file of ["index.html", "style.css"]) await copyFile(path("src/" + file), path(out + file));
+for (const file of ["index.html", "style.css", "favicon.svg"]) await copyFile(path("src/" + file), path(out + file));
