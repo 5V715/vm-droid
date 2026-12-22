@@ -13,3 +13,4 @@ build/
 /guest/vulkan-layer/memory_test
 /guest/gltest/glassvm-gltest
 /guest/gltest/xdg-shell-*
+/guest/disk/vmdroid-disk
