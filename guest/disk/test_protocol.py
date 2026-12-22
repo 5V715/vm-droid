@@ -271,6 +271,30 @@ class ProtocolTest(unittest.TestCase):
                 return
         self.fail("the helper does not listen")
 
+    def said(self, seconds, way, **environment):
+        """What the helper prints when nobody comes to talk to it."""
+        helper = subprocess.Popen([str(HELPER), way, "/bin/false"], stderr=subprocess.PIPE, env={**os.environ, **environment})
+        time.sleep(seconds)
+        self.assertIsNone(helper.poll())
+        helper.kill()
+        return helper.communicate()[1].decode().splitlines()
+
+    def test_says_that_it_waits(self):
+        lines = self.said(3.5, "port", VMDROID_WAIT_SECONDS="1")
+        self.assertEqual(set(lines), {"vmdroid: waiting for the phone to open the disk"})
+        self.assertIn(len(lines), (3, 4, 5))  # it counts whole seconds of the clock
+        self.assertEqual(len(self.said(3.5, "port")), 1)  # every 30 s without the setting
+
+    def test_says_once_why_it_cannot_listen(self):
+        first = subprocess.Popen([str(HELPER), "vsock", "/bin/false"], stderr=subprocess.DEVNULL)
+        self.addCleanup(first.wait)
+        self.addCleanup(first.kill)
+        time.sleep(0.5)
+        # The port is taken, or this machine has no vsock at all: either way there is a reason.
+        lines = [line for line in self.said(3.5, "vsock") if "cannot listen" in line]
+        self.assertEqual(len(lines), 1, lines)
+        self.assertRegex(lines[0], "^vmdroid: cannot listen for the phone: .+")
+
     def test_keys_are_not_shown(self):
         self.start("blank", install="echo 10%")
         self.expect(STATE, b"blank")

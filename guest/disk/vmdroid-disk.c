@@ -53,12 +53,19 @@ static void say(const char *text) { fprintf(stderr, "vmdroid: %s\n", text); }
 
 static void pause_ms(long ms) { nanosleep(&(struct timespec){ms / 1000, ms % 1000 * 1000000}, NULL); }
 
-/* Says every 30 seconds that nothing happens without the phone. Called after each wait. */
+/* Says every 30 seconds that nothing happens without the phone. Called after each wait. The tests
+ * do not want to wait that long. */
 static void still_waiting(void) {
     static time_t last;
+    static int interval;
+    if (!interval) {
+        const char *setting = getenv("VMDROID_WAIT_SECONDS");
+        interval = setting ? atoi(setting) : 0;
+        if (interval < 1) interval = 30;
+    }
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (last && now.tv_sec - last < 30) return;
+    if (last && now.tv_sec - last < interval) return;
     last = now.tv_sec;
     say("waiting for the phone to open the disk");
 }
@@ -370,7 +377,14 @@ static int listen_vsock(void) {
     struct sockaddr_vm address = {.svm_family = AF_VSOCK, .svm_cid = VMADDR_CID_ANY, .svm_port = VSOCK_PORT};
     int server = socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (server >= 0 && !bind(server, (struct sockaddr *)&address, sizeof address) && !listen(server, 4)) return server;
+    /* Said once per reason: the module may just not be loaded yet, and this is tried every second. */
+    static int said;
+    int reason = errno;
     if (server >= 0) close(server);
+    if (reason != said) {
+        fprintf(stderr, "vmdroid: cannot listen for the phone: %s\n", strerror(reason));
+        said = reason;
+    }
     return -1;
 }
 
