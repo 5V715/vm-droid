@@ -164,9 +164,9 @@ boot)
       from="$work/system$path" to="$work/data$path"
       mkdir -p "${to%/*}"
       if [ -d "$from" ]; then
-        rsync -aHAX --numeric-ids --delete --exclude="${version#"$path"}" "$from/" "$to/"
+        rsync -aHAX --numeric-ids --delete --exclude="${version#"$path"}" "$from/" "$to/" < /dev/null
       else
-        rsync -aHAX --numeric-ids "$from" "$to"
+        rsync -aHAX --numeric-ids "$from" "$to" < /dev/null
       fi || fail "$path could not be updated, rsync code $?"
     done < "$work/system$owned"
     finish
