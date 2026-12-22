@@ -155,13 +155,20 @@ static void copy(const ANativeWindow_Buffer *target, const uint8_t *source, cons
 }
 
 // Shows frames until stop(). Returns 0, or a negative number if the surface stopped accepting frames.
+// `listener` learns each new size before the first frame that has it is posted.
 JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(JNIEnv *env, jclass type, jlong presenter,
-                                                                           jobject surface, jlong base, jlong size) {
+                                                                           jobject surface, jlong base, jlong size,
+                                                                           jobject listener) {
     (void)type;
     struct presenter *p = (struct presenter *)(uintptr_t)presenter;
     volatile struct scfb *fb = (volatile struct scfb *)(uintptr_t)base;
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
     if (!window) return -1;
+    jmethodID on_size = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, listener), "onSize", "(II)V");
+    if (!on_size) {
+        ANativeWindow_release(window);
+        return -5;
+    }
 
     struct layout shown = {0};
     uint64_t last = 0;
@@ -192,6 +199,11 @@ JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(
                     result = -2;
                     break;
                 }
+            }
+            (*env)->CallVoidMethod(env, listener, on_size, w, h);
+            if ((*env)->ExceptionCheck(env)) {
+                result = -5;
+                break;
             }
         }
         // Only the changed rectangle, unless a frame was skipped or the size is new.

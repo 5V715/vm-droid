@@ -7,6 +7,11 @@ import android.system.Os
 import android.view.Surface
 import java.io.IOException
 
+/** Called by name from framebuffer.c. */
+internal fun interface SizeListener {
+    fun onSize(width: Int, height: Int)
+}
+
 internal object NativeFramebuffer {
     init {
         System.loadLibrary("vmdroid")
@@ -19,7 +24,7 @@ internal object NativeFramebuffer {
     @JvmStatic external fun stop(presenter: Long)
     @JvmStatic external fun destroy(presenter: Long)
     @JvmStatic external fun frames(presenter: Long): Long
-    @JvmStatic external fun present(presenter: Long, surface: Surface, base: Long, size: Long): Int
+    @JvmStatic external fun present(presenter: Long, surface: Surface, base: Long, size: Long, listener: SizeListener): Int
 }
 
 /**
@@ -30,8 +35,8 @@ class SharedFramebuffer private constructor(val descriptor: ParcelFileDescriptor
     /** Call while no VM is running. */
     fun reset() = NativeFramebuffer.reset(base)
 
-    internal fun present(presenter: Long, surface: Surface): Int =
-        NativeFramebuffer.present(presenter, surface, base, SIZE)
+    internal fun present(presenter: Long, surface: Surface, listener: SizeListener): Int =
+        NativeFramebuffer.present(presenter, surface, base, SIZE, listener)
 
     companion object {
         /** Two pictures of up to 3840 x 2160. Pages that are never used take no memory. */
