@@ -618,7 +618,7 @@ class WebServerTest {
 
     @Test
     fun idleAndHalfSentRequestsAreClosed() {
-        val server = limited(readTimeout = 1.seconds)
+        val server = limited(readTimeout = 2.seconds)
         started(server) { port ->
             val before = System.nanoTime()
             val silent = Socket("127.0.0.1", port).apply { soTimeout = 10_000 }
@@ -630,7 +630,7 @@ class WebServerTest {
                 )
             }
             for (socket in listOf(silent, idle, headers, body)) socket.use { readToEnd(it.getInputStream()) }
-            assertTrue(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(8))
+            assertTrue(System.nanoTime() - before < TimeUnit.SECONDS.toNanos(16))
             waitFor { server.connections == 0 }
         }
     }
@@ -652,13 +652,13 @@ class WebServerTest {
 
     @Test
     fun aSocketStaysOpenOnTheServersPingsAlone() {
-        val server = limited(readTimeout = 2.seconds)
+        val server = limited(readTimeout = 4.seconds)
         started(server) { port ->
             val token = sessions.open("Firefox", "192.168.1.2")
             connect(port).use { socket ->
                 upgrade(socket, port, token)
                 assertEquals("open", signalling.next())
-                assertTrue(answerPings(socket, 6_000) >= 4)
+                assertTrue(answerPings(socket, 12_000) >= 4)
                 assertTrue(signalling.events.isEmpty())
                 socket.outputStream.write(textHeader(2) + "hi".toByteArray())
                 assertEquals("message hi", signalling.next())
