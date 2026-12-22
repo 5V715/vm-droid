@@ -49,12 +49,15 @@ object Addresses {
 
     /**
      * Null if the log may name [address], one of this phone without brackets. Otherwise what to write
-     * instead: the interface it belongs to.
+     * instead: the interface it belongs to. A link-local IPv6 address is never named, see [describe].
      */
     fun hiding(address: String, interfaces: List<Interface>): String? {
         val host = if (':' in address) "[${address.lowercase()}]" else address
-        val owner = interfaces.firstOrNull { candidate -> candidate.addresses.any { host(it) == host } }
-        return if (owner == null) "unknown interface" else owner.name.takeUnless { owner.isNamed(LOCAL) }
+        for (owner in interfaces) {
+            val found = owner.addresses.firstOrNull { host(it) == host } ?: continue
+            return owner.name.takeUnless { owner.isNamed(LOCAL) && !isLinkLocalIpv6(found) }
+        }
+        return "unknown interface"
     }
 
     fun read(interfaces: List<NetworkInterface>): List<Interface> = interfaces.mapNotNull(::read)

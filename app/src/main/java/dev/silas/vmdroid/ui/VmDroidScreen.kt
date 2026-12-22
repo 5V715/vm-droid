@@ -39,7 +39,9 @@ private val Colors = darkColorScheme(
     background = Color(0xFF07161B),
     surface = Color(0xFF07161B),
     surfaceVariant = Color(0xFF12303A),
-    error = Color(0xFFFFB59C),
+    // Clearly red, unlike the amber accent.
+    error = Color(0xFFFF6B6B),
+    onError = Color(0xFF121726),
 )
 
 /** Chooses the screen: what a start asks for goes first, then the page the person opened. */

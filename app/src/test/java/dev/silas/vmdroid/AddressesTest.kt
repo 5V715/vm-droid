@@ -160,5 +160,7 @@ class AddressesTest {
         // An interface that is gone again, or could not be read.
         assertEquals("unknown interface", hiding("10.9.9.9"))
         assertEquals("unknown interface", Addresses.hiding("192.168.1.5", emptyList()))
+        // Also on the local network: it can spell out the hardware address.
+        assertEquals("wlan0", Addresses.hiding("fe80::211:22ff:fe33:4455", listOf(network("wlan0", "fe80::211:22ff:fe33:4455"))))
     }
 }
