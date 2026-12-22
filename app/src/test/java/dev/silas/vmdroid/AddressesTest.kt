@@ -2,6 +2,7 @@ package dev.silas.vmdroid
 
 import dev.silas.vmdroid.web.Addresses
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -112,7 +113,7 @@ class AddressesTest {
     fun theLogNamesEveryInterfaceThatMatters() {
         val scoped = java.net.Inet6Address.getByAddress(null, InetAddress.getByName("fe80::1").address, 3)
         assertEquals(
-            "Network interfaces: wlan0 (up, 192.168.1.5, [fe80::1]), ncm0 (up, 10.72.1.1), rmnet0 (down, 10.1.2.3), usb0 (up)",
+            "Network interfaces: wlan0 (up, 192.168.1.5, [fe80::1]), ncm0 (up, 10.72.1.1), rmnet0 (down), usb0 (up)",
             Addresses.describe(
                 listOf(
                     network("lo", "127.0.0.1", loopback = true),
@@ -125,6 +126,28 @@ class AddressesTest {
                 ),
             ),
         )
+        // The log is made to be passed on, and these say more about the phone than about its local network.
+        val others = listOf("rmnet_data0", "tun0", "avf_tap_fixed", "dummy0", "odd0")
+        assertEquals(
+            "Network interfaces: " + others.joinToString { "$it (up)" },
+            Addresses.describe(others.map { network(it, "100.64.0.9", "2001:db8::7") }),
+        )
         assertEquals("Network interfaces: none", Addresses.describe(emptyList()))
+    }
+
+    @Test
+    fun onlyAddressesOfTheLocalNetworkAreNamedInTheLog() {
+        val interfaces = listOf(
+            network("wlan0", "192.168.1.5", "2001:db8:0:0:1:0:0:7"), network("ncm0", "10.72.1.1"),
+            network("rmnet_data0", "100.64.0.9", "2001:db8::9"), network("tun0", "10.8.0.2"),
+        )
+        fun hiding(address: String) = Addresses.hiding(address, interfaces)
+        for (shown in listOf("192.168.1.5", "10.72.1.1", "2001:db8::1:0:0:7", "2001:DB8::1:0:0:7")) assertNull(hiding(shown))
+        assertEquals("rmnet_data0", hiding("100.64.0.9"))
+        assertEquals("rmnet_data0", hiding("2001:db8::9"))
+        assertEquals("tun0", hiding("10.8.0.2"))
+        // An interface that is gone again, or could not be read.
+        assertEquals("unknown interface", hiding("10.9.9.9"))
+        assertEquals("unknown interface", Addresses.hiding("192.168.1.5", emptyList()))
     }
 }

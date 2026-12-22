@@ -33,14 +33,37 @@ object Addresses {
         return hosts(candidates.filter { it.isNamed(LOCAL) }).ifEmpty { hosts(candidates) }
     }
 
-    /** For the log: the interfaces that are up or have an address, without loopback. */
+    /**
+     * For the log: the interfaces that are up or have an address, without loopback. The log is made to be
+     * passed on, so only those of the local network come with their addresses.
+     */
     fun describe(interfaces: List<Interface>): String = interfaces
         .filter { !it.isLoopback && (it.isUp || it.addresses.isNotEmpty()) }
-        .joinToString { "${it.name} (${(listOf(if (it.isUp) "up" else "down") + it.addresses.map(::host)).joinToString()})" }
+        .joinToString {
+            val addresses = if (it.isNamed(LOCAL)) it.addresses.map(::host) else emptyList()
+            "${it.name} (${(listOf(if (it.isUp) "up" else "down") + addresses).joinToString()})"
+        }
         .ifEmpty { "none" }
         .let { "Network interfaces: $it" }
 
+    /**
+     * Null if the log may name [address], one of this phone without brackets. Otherwise what to write
+     * instead: the interface it belongs to.
+     */
+    fun hiding(address: String, interfaces: List<Interface>): String? {
+        val host = if (':' in address) "[${address.lowercase()}]" else address
+        val owner = interfaces.firstOrNull { candidate -> candidate.addresses.any { host(it) == host } }
+        return if (owner == null) "unknown interface" else owner.name.takeUnless { owner.isNamed(LOCAL) }
+    }
+
     fun read(interfaces: List<NetworkInterface>): List<Interface> = interfaces.mapNotNull(::read)
+
+    /** What the phone has now. Null if it cannot be read just then. */
+    fun current(): List<Interface>? = try {
+        read(NetworkInterface.getNetworkInterfaces()?.toList().orEmpty())
+    } catch (_: SocketException) {
+        null
+    }
 
     private fun Interface.isNamed(prefixes: List<String>) = prefixes.any(name::startsWith)
 

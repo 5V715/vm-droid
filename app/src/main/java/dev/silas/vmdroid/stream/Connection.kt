@@ -3,6 +3,7 @@ package dev.silas.vmdroid.stream
 import android.os.Handler
 import android.os.SystemClock
 import dev.silas.vmdroid.vm.VmController
+import dev.silas.vmdroid.web.Addresses
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -51,7 +52,7 @@ internal class Connection(
         error("libwebrtc made no connection")
     }
 
-    private val route = RouteReport(SystemClock::elapsedRealtime)
+    private val route = RouteReport(SystemClock::elapsedRealtime) { Addresses.hiding(it, Addresses.current().orEmpty()) }
     private var closed = false
     private var channel: DataChannel? = null
     private var channelOpen = false

@@ -7,7 +7,7 @@ import org.junit.Test
 
 class RouteReportTest {
     private var clock = 0L
-    private val report = RouteReport { clock }
+    private val report = RouteReport({ clock }) { if (it.startsWith("100.")) "rmnet_data0" else null }
     private fun udp(address: String) = "candidate:842163049 1 udp 2122260223 $address 46154 typ host generation 0 ufrag x"
 
     @Test
@@ -18,6 +18,11 @@ class RouteReportTest {
             "Stream address offered: 192.168.1.5:40001 tcp",
             report.offered("candidate:1 1 TCP 1518280447 192.168.1.5 40001 typ host tcptype passive"),
         )
+    }
+
+    @Test
+    fun aHiddenAddressIsReplacedByItsInterface() {
+        assertEquals("Stream address offered: rmnet_data0 (address not shown)", report.offered(udp("100.64.0.9")))
     }
 
     @Test

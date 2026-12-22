@@ -30,8 +30,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
-import java.net.NetworkInterface
-import java.net.SocketException
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
@@ -164,11 +162,8 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     }
 
     private fun readAddresses() {
-        val interfaces = try {
-            Addresses.read(NetworkInterface.getNetworkInterfaces()?.toList().orEmpty())
-        } catch (_: SocketException) {
-            return // The next change or tick asks again.
-        }
+        // If not, the next change or tick asks again.
+        val interfaces = Addresses.current() ?: return
         val line = Addresses.describe(interfaces)
         if (interfacesLogged.getAndSet(line) != line) vm.log(line)
         mutableView.update { it.copy(addresses = Addresses.usable(interfaces)) }
