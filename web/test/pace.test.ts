@@ -86,6 +86,18 @@ test("a click, a key or the wheel right after a move does not wait, and goes aft
   }
 });
 
+test("a tap lets go of held keys only after a waiting move", () => {
+  const { input, sent, move } = recorder();
+  input.keyDown(30);
+  move(1);
+  move(2);
+  sent.splice(0);
+  input.tap([15]);
+  expect(sent.map(({ events }) => events)).toEqual(
+    [position(2), [[EV_KEY, 30, 0]], [[EV_KEY, 15, 1]], [[EV_KEY, 15, 0]]],
+  );
+});
+
 test("a click with its own position carries it", () => {
   const { input, sent, move } = recorder();
   move(1);

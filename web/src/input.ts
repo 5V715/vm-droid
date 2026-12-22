@@ -163,6 +163,8 @@ export class Input {
 
   releaseKeys(spare: (code: number) => boolean = () => false) {
     const released = [...this.keys].filter((code) => !spare(code));
+    // As with every key, the movement before it goes first.
+    if (released.length) this.flush();
     for (const code of released) this.keys.delete(code);
     const events = released.map((code): InputEvent => [EV_KEY, code, 0]);
     for (let start = 0; start < events.length; start += MAX_EVENTS) {
