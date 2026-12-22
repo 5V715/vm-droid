@@ -1,0 +1,289 @@
+package dev.silas.vmdroid.stream
+
+import android.os.Handler
+import dev.silas.vmdroid.vm.VmController
+import org.webrtc.DataChannel
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
+import org.webrtc.PeerConnection
+import org.webrtc.RtpParameters
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import java.nio.ByteBuffer
+
+/**
+ * One WebRTC connection, from the browser's offer to [close].
+ *
+ * Everything runs on [handler]'s thread. libwebrtc calls back on its own threads, where nothing is done
+ * but to hand the event over: by the time it is handled, the connection may be closed, and then it is
+ * dropped. So no event ever touches a disposed object.
+ */
+internal class Connection(
+    private val engine: StreamEngine,
+    private val vm: VmController,
+    private val bridge: ControlBridge,
+    private val handler: Handler,
+    private val send: (String) -> Unit,
+    private val log: (String) -> Unit,
+    private val showStats: (StreamStats?) -> Unit,
+    /** The connection is of no more use and wants to be closed. The text, if any, is for the browser. */
+    private val onEnd: (Connection, String?) -> Unit,
+) : AutoCloseable {
+    // A screen, not a camera: libwebrtc then never trades sharpness for smoothness. The frames'
+    // time stamps are already on its clock.
+    private val source = engine.factory.createVideoSource(true, false)
+    private val track = engine.factory.createVideoTrack("screen", source)
+    private val peer: PeerConnection = engine.factory.createPeerConnection(
+        // No servers: only addresses of this phone are offered.
+        PeerConnection.RTCConfiguration(emptyList()),
+        Events(),
+    ) ?: run {
+        track.dispose()
+        source.dispose()
+        error("libwebrtc made no connection")
+    }
+
+    private var closed = false
+    private var channel: DataChannel? = null
+    private var channelOpen = false
+    private var capturer: FramebufferCapturer? = null
+
+    /** Only touched by the presenters' threads, which follow one another. */
+    @Volatile
+    private var stoppedBefore = false
+    private val meter = StatsMeter()
+    private val tick = Runnable { guarded { everySecond() } }
+
+    /** Candidates that came before the offer was taken in; null afterwards. */
+    private var early: MutableList<IceCandidate>? = mutableListOf()
+    private var candidates = 0
+
+    private val backlog = Backlog(MAX_BACKLOG)
+
+    @Volatile
+    private var flooded = false
+
+    fun accept(offer: String) = guarded {
+        engine.encoders.onFailure = { onThread { onEnd(this, "The phone's hardware H.264 encoder failed.") } }
+        val taken = Description(onSet = ::answer, failure = "The browser's offer could not be used.")
+        peer.setRemoteDescription(taken, SessionDescription(SessionDescription.Type.OFFER, offer))
+    }
+
+    fun add(candidate: Signal.Candidate) = guarded {
+        // Each one costs a look-up of its name and a stream of checks.
+        if (candidate.candidate.isEmpty() || ++candidates > MAX_CANDIDATES) return@guarded
+        val ice = IceCandidate(candidate.sdpMid, candidate.sdpMLineIndex, candidate.candidate)
+        early?.add(ice) ?: peer.addIceCandidate(ice)
+    }
+
+    private fun answer() {
+        early?.forEach(peer::addIceCandidate)
+        early = null
+        val video = peer.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+            ?: return onEnd(this, "The browser asked for no picture.")
+        video.sender.setTrack(track, false)
+        video.sender.streams = listOf("vmdroid")
+        video.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
+        val parameters = video.sender.parameters
+        parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+        for (encoding in parameters.encodings) {
+            encoding.minBitrateBps = MIN_BITRATE
+            encoding.maxBitrateBps = MAX_BITRATE
+            encoding.maxFramerate = FPS
+        }
+        if (!video.sender.setParameters(parameters)) log("libwebrtc refused the video parameters")
+        if (!peer.setBitrate(MIN_BITRATE, START_BITRATE, MAX_BITRATE)) log("libwebrtc refused the bitrates")
+        peer.createAnswer(Description(onCreated = ::apply), MediaConstraints())
+    }
+
+    private fun apply(answer: SessionDescription) {
+        if (!SignalMessages.sendsH264(answer.description)) return onEnd(this, "This browser cannot show the phone's H.264 video.")
+        // First, because applying it starts the search for candidates, which must come later.
+        send(SignalMessages.answer(answer.description))
+        peer.setLocalDescription(Description(), answer)
+    }
+
+    private fun stateChanged(state: PeerConnection.PeerConnectionState) {
+        log("Browser connection: ${state.name.lowercase()}")
+        handler.removeCallbacks(tick)
+        when (state) {
+            PeerConnection.PeerConnectionState.CONNECTED -> everySecond()
+            PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> onEnd(this, null)
+            else -> showStats(null)
+        }
+    }
+
+    /** Only while connected. */
+    private fun everySecond() {
+        handler.postDelayed(tick, TICK_MS)
+        // Not before the connection is up: the picture of a still desktop comes once, and would be lost.
+        val capturer = capturer ?: FramebufferCapturer(engine.egl.eglBaseContext, source.capturerObserver, ::framesStopped)
+            .also { capturer = it }
+        // The memory appears with the first start of the VM.
+        if (!capturer.started) vm.framebuffer.value?.let(capturer::start)
+        peer.getStats { report ->
+            val video = report.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
+            if (video != null) onThread { read(video.members, video.timestampUs) }
+        }
+    }
+
+    private fun read(members: Map<String, Any?>, timestampUs: Double) {
+        if (peer.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return
+        showStats(meter.update(members, timestampUs))
+        // libwebrtc drops frames until it knows the bitrate, and a still desktop makes no second one.
+        if ((members["framesEncoded"] as? Number)?.toLong() == 0L) capturer?.restart()
+    }
+
+    private fun framesStopped(problem: String) {
+        // Once: a surface that never works would fill the log.
+        if (!stoppedBefore) log("The picture stopped: $problem")
+        stoppedBefore = true
+        handler.postDelayed({ if (!closed) guarded { capturer?.restart() } }, TICK_MS)
+    }
+
+    private fun offered(offered: DataChannel) {
+        if (closed || channel != null || offered.label() != "control") {
+            if (!closed) offered.close()
+            offered.dispose()
+            return
+        }
+        channel = offered
+        offered.registerObserver(ChannelEvents())
+        // It may have opened before anyone listened.
+        channelChanged()
+    }
+
+    private fun channelChanged() {
+        when (channel?.state()) {
+            DataChannel.State.OPEN -> if (!channelOpen) {
+                channelOpen = true
+                bridge.onOpen(::sendToBrowser)
+            }
+            // The page is gone; the connection itself would notice only seconds later.
+            DataChannel.State.CLOSING, DataChannel.State.CLOSED -> onEnd(this, null)
+            else -> Unit
+        }
+    }
+
+    private fun sendToBrowser(data: ByteArray) = onThread {
+        channel?.takeIf { it.state() == DataChannel.State.OPEN }?.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+    }
+
+    /** Hands [event] over to the connection's thread, which drops it if the connection is closed by then. */
+    private fun onThread(event: () -> Unit) {
+        handler.post { if (!closed) guarded(event) }
+    }
+
+    private fun guarded(event: () -> Unit) {
+        try {
+            event()
+        } catch (e: RuntimeException) {
+            // Only the class: the message may quote what the browser sent.
+            log("Browser connection failed: ${e.javaClass.simpleName}")
+            if (!closed) onEnd(this, "The connection failed.")
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        handler.removeCallbacks(tick)
+        engine.encoders.onFailure = {}
+        // Each on its own, so that one that fails does not keep the others alive.
+        step { capturer?.close() }
+        step {
+            channel?.unregisterObserver()
+            channel?.dispose()
+        }
+        // Waits for callbacks that are running, and disposes the senders and transceivers too.
+        step { peer.dispose() }
+        step { track.dispose() }
+        step { source.dispose() }
+        step { showStats(null) }
+        step { vm.setDisplay(null) }
+        step { bridge.onClose() }
+    }
+
+    private fun step(action: () -> Unit) {
+        try {
+            action()
+        } catch (e: RuntimeException) {
+            log("Closing the browser connection: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private inner class Description(
+        private val onCreated: (SessionDescription) -> Unit = {},
+        private val onSet: () -> Unit = {},
+        private val failure: String = "The connection failed.",
+    ) : SdpObserver {
+        override fun onCreateSuccess(description: SessionDescription) = onThread { onCreated(description) }
+        override fun onSetSuccess() = onThread(onSet)
+        override fun onCreateFailure(error: String?) = failed()
+        override fun onSetFailure(error: String?) = failed()
+
+        // Without libwebrtc's words, which may quote the offer.
+        private fun failed() = onThread {
+            log("Browser connection failed: $failure")
+            onEnd(this@Connection, failure)
+        }
+    }
+
+    private inner class ChannelEvents : DataChannel.Observer {
+        override fun onBufferedAmountChange(previous: Long) = Unit
+        override fun onStateChange() = onThread(::channelChanged)
+
+        override fun onMessage(buffer: DataChannel.Buffer) {
+            val size = buffer.data.remaining()
+            if (!buffer.binary || size > MAX_MESSAGE || flooded) return
+            if (!backlog.add(size)) {
+                flooded = true
+                // Not just dropped: a key's release could be among them.
+                return onThread {
+                    log("The browser sends faster than Linux takes it")
+                    onEnd(this@Connection, "The connection failed.")
+                }
+            }
+            // The buffer is only valid during this call.
+            val data = ByteArray(size).also(buffer.data::get)
+            onThread {
+                backlog.remove(size)
+                if (channelOpen) bridge.onMessage(data)
+            }
+        }
+    }
+
+    private inner class Events : PeerConnection.Observer {
+        override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = onThread { stateChanged(state) }
+        override fun onIceCandidate(candidate: IceCandidate) =
+            onThread { send(SignalMessages.candidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex)) }
+
+        // Also when closed: the object is ours to dispose.
+        override fun onDataChannel(channel: DataChannel) {
+            handler.post { guarded { offered(channel) } }
+        }
+
+        override fun onSignalingChange(state: PeerConnection.SignalingState?) = Unit
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) = Unit
+        override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) = Unit
+        override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) = Unit
+        override fun onAddStream(stream: MediaStream?) = Unit
+        override fun onRemoveStream(stream: MediaStream?) = Unit
+        override fun onRenegotiationNeeded() = Unit
+    }
+
+    private companion object {
+        const val MIN_BITRATE = 2_000_000
+        const val START_BITRATE = 8_000_000
+        const val MAX_BITRATE = 20_000_000
+        const val FPS = 60
+        const val TICK_MS = 1_000L
+        const val MAX_CANDIDATES = 256
+        const val MAX_MESSAGE = 64 * 1024
+        const val MAX_BACKLOG = 4L * 1024 * 1024
+    }
+}

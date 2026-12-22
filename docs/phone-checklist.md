@@ -12,3 +12,11 @@ Things only a real phone can show; CI cannot check them.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".
 - [ ] The web server starts on the phone and a browser on the same network gets the page over HTTPS (Ktor, Netty and the certificate are only tested on a desktop JVM).
+- [ ] The Linux desktop appears in the browser, also when nothing moves on it, and when the VM is started only after the browser connected.
+- [ ] After a restart of the VM the open page shows the new desktop.
+- [ ] The picture is sharp, not stretched and complete at the edges, also after the browser window changed its size (try 1920x1080 and an odd size).
+- [ ] The picture stays sharp when the network is throttled: fewer frames, not a smaller or blurred picture.
+- [ ] A still desktop sends under 100 kbit/s.
+- [ ] After typing one letter on a still desktop, that letter appears (a last frame that got lost would stay lost until the next change).
+- [ ] `adb logcat -s VmDroid` shows the hardware encoder's name ("Video encoder: ...").
+- [ ] Reloading the page ten times leaves one stream and does not make the app's memory grow.
