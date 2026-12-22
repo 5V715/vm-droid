@@ -14,9 +14,11 @@ import org.junit.Before
 import org.junit.Test
 import java.io.DataInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -24,12 +26,37 @@ import kotlin.concurrent.thread
 
 private const val RECOVERY = "ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345-6789"
 
-/** The app's end of the connection. Like the real one, it wakes a blocked reader on [cancel]. */
+/**
+ * The app's end of the connection. Like the real one (CancellableInput), after [cancel] it still
+ * reads what has arrived and fails only once it would have to wait. shutdownInput does not: it
+ * drops what has arrived.
+ */
 private class SocketStream(private val socket: Socket) : LinkStream {
-    override val input = DataInputStream(socket.getInputStream())
+    @Volatile
+    private var cancelled = false
+
+    init {
+        socket.soTimeout = 100
+    }
+
+    override val input = DataInputStream(object : InputStream() {
+        private val one = ByteArray(1)
+
+        override fun read(): Int = if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 0xff
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            while (true) {
+                try {
+                    return socket.getInputStream().read(buffer, offset, length)
+                } catch (e: SocketTimeoutException) {
+                    if (cancelled) throw IOException("closed")
+                }
+            }
+        }
+    })
     override val output = socket.getOutputStream()
     override fun cancel() {
-        runCatching { socket.shutdownInput() }
+        cancelled = true
     }
     override fun close() = socket.close()
 }
