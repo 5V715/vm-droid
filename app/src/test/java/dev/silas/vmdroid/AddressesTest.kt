@@ -93,6 +93,32 @@ class AddressesTest {
     }
 
     @Test
+    fun everyAddressSaysWhatItIsOf() {
+        val names = listOf(
+            "wlan0" to "Wi-Fi", "wlan1" to "Wi-Fi", "ap0" to "Hotspot", "ap_br_wlan0" to "Hotspot", "swlan0" to "Hotspot",
+            "softap0" to "Hotspot", "p2p-wlan0-0" to "Wi-Fi Direct", "eth0" to "Ethernet", "rndis0" to "USB", "usb0" to "USB",
+            "ncm0" to "USB", "bt-pan" to "Bluetooth", "bnep0" to "Bluetooth",
+        )
+        val interfaces = names.mapIndexed { index, (name, _) -> network(name, "192.168.$index.1") }
+        val labelled = Addresses.labelled(interfaces)
+        assertEquals(names.map { it.second }, labelled.map { it.kind.label })
+        assertEquals(Addresses.usable(interfaces), labelled.map { it.host })
+        assertEquals(
+            listOf("10.1.2.3" to "Other", "100.64.0.9" to "Other"),
+            Addresses.labelled(listOf(network("rmnet_data0", "10.1.2.3"), network("tun0", "100.64.0.9"))).map { it.host to it.kind.label },
+        )
+    }
+
+    @Test
+    fun labelsFollowTheirAddressesThroughTheSorting() {
+        val labelled = Addresses.labelled(listOf(network("wlan0", "2001:db8::7", "192.168.1.5"), network("ncm0", "10.72.1.1", "192.168.1.5")))
+        assertEquals(
+            listOf("192.168.1.5" to "Wi-Fi", "10.72.1.1" to "USB", "[2001:db8::7]" to "Wi-Fi"),
+            labelled.map { it.host to it.kind.label },
+        )
+    }
+
+    @Test
     fun otherAddressesAreBetterThanNone() {
         val mobile = network("rmnet_data0", "10.1.2.3")
         val vpn = network("tun0", "100.64.0.9")

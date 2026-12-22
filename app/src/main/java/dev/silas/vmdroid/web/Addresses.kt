@@ -14,8 +14,27 @@ object Addresses {
     /** What [usable] needs of a [NetworkInterface], which tests cannot make. */
     class Interface(val name: String, val isUp: Boolean, val isLoopback: Boolean, val addresses: List<InetAddress>)
 
-    /** Wi-Fi, hotspot, Wi-Fi Direct, Ethernet, and tethering over USB and Bluetooth. */
-    private val LOCAL = listOf("wlan", "ap", "swlan", "softap", "p2p", "eth", "rndis", "usb", "ncm", "bt-pan", "bnep")
+    /**
+     * What an address is of, by how its interface's name begins. A phone's hotspot can also be on a `wlan`
+     * interface, which the name does not tell, so that stays Wi-Fi.
+     */
+    enum class Kind(val label: String, internal vararg val prefixes: String) {
+        WIFI("Wi-Fi", "wlan"),
+        HOTSPOT("Hotspot", "ap", "swlan", "softap"),
+        WIFI_DIRECT("Wi-Fi Direct", "p2p"),
+        ETHERNET("Ethernet", "eth"),
+        USB("USB", "rndis", "usb", "ncm"),
+        BLUETOOTH("Bluetooth", "bt-pan", "bnep"),
+
+        /** Not known to lead to the local network. */
+        OTHER("Other"),
+    }
+
+    /** [host] as it goes into a URL. */
+    data class Labelled(val host: String, val kind: Kind)
+
+    /** Those of the local network. */
+    private val LOCAL = Kind.entries.flatMap { it.prefixes.asList() }
 
     /** The phone's end of the VM's own network, and placeholders. No browser gets there. */
     private val INTERNAL = listOf("avf", "crosvm", "vmnic", "dummy")
@@ -28,7 +47,10 @@ object Addresses {
      * If there is none, those of other interfaces, such as a VPN or one with a name not known here:
      * they may work, and the server listens on them too.
      */
-    fun usable(interfaces: List<Interface>): List<String> {
+    fun usable(interfaces: List<Interface>): List<String> = labelled(interfaces).map { it.host }
+
+    /** As [usable], in the same order, with what each address is of. */
+    fun labelled(interfaces: List<Interface>): List<Labelled> {
         val candidates = interfaces.filter { it.isUp && !it.isLoopback && !it.isNamed(INTERNAL) }
         return hosts(candidates.filter { it.isNamed(LOCAL) }).ifEmpty { hosts(candidates) }
     }
@@ -73,14 +95,16 @@ object Addresses {
 
     private fun Interface.isNamed(prefixes: List<String>) = prefixes.any(name::startsWith)
 
-    private fun hosts(interfaces: List<Interface>): List<String> = interfaces
-        .flatMap { it.addresses }
-        .filterNot { it.isLoopbackAddress || it.isAnyLocalAddress || it.isMulticastAddress }
-        .filterNot { isLinkLocalIpv6(it) || (it is Inet6Address && it.isSiteLocalAddress) }
+    private fun kind(owner: Interface) = Kind.entries.firstOrNull { owner.isNamed(it.prefixes.asList()) } ?: Kind.OTHER
+
+    private fun hosts(interfaces: List<Interface>): List<Labelled> = interfaces
+        .flatMap { owner -> owner.addresses.map { it to kind(owner) } }
+        .filterNot { (address) -> address.isLoopbackAddress || address.isAnyLocalAddress || address.isMulticastAddress }
+        .filterNot { (address) -> isLinkLocalIpv6(address) || (address is Inet6Address && address.isSiteLocalAddress) }
         // Stable: within a group the interfaces' order stays.
-        .sortedBy(::group)
-        .map(::host)
-        .distinct()
+        .sortedBy { (address) -> group(address) }
+        .map { (address, kind) -> Labelled(host(address), kind) }
+        .distinctBy { it.host }
 
     /** Null for an interface that went away while being read. */
     private fun read(source: NetworkInterface): Interface? = try {

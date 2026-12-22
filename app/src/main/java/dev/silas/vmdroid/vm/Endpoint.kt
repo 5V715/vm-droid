@@ -38,8 +38,7 @@ import java.util.concurrent.atomic.AtomicReference
 data class EndpointView(
     val fingerprint: String? = null,
     val problem: String? = null,
-    /** Hosts as they go into a URL. */
-    val addresses: List<String> = emptyList(),
+    val addresses: List<Addresses.Labelled> = emptyList(),
 )
 
 /** Everything a browser reaches of one run of the VM: the web server with its login, and the stream. */
@@ -167,7 +166,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
         val interfaces = Addresses.current() ?: return
         val line = Addresses.describe(interfaces)
         if (interfacesLogged.getAndSet(line) != line) vm.log(line)
-        mutableView.update { it.copy(addresses = Addresses.usable(interfaces)) }
+        mutableView.update { it.copy(addresses = Addresses.labelled(interfaces)) }
     }
 
     /** Returns at once; the port is free for the next [start], which waits for this. Call it once. */

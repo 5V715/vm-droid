@@ -3,6 +3,7 @@ package dev.silas.vmdroid.ui
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +18,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import dev.silas.vmdroid.MainActivity
 import dev.silas.vmdroid.vm.Endpoint
 import dev.silas.vmdroid.vm.EndpointView
 import dev.silas.vmdroid.vmDroid
+import dev.silas.vmdroid.web.Addresses
 import dev.silas.vmdroid.web.login.CodeView
 import kotlinx.coroutines.delay
 
@@ -50,12 +53,19 @@ private fun Section(title: String, content: @Composable () -> Unit) = Column(ver
 }
 
 @Composable
-private fun Addresses(hosts: List<String>) = Section("Open in a browser on the same network") {
-    if (hosts.isEmpty()) Text("There is no network. Connect the phone to Wi-Fi, or turn on its hotspot.")
-    hosts.forEach { host ->
-        SelectionContainer { Text("https://$host:8443", fontFamily = FontFamily.Monospace, fontSize = 18.sp) }
+private fun Addresses(addresses: List<Addresses.Labelled>) = Section("Open in a browser on the same network") {
+    if (addresses.isEmpty()) Text("There is no network. Connect the phone to Wi-Fi, or turn on its hotspot.")
+    addresses.forEach { (host, kind) ->
+        // A long address goes below its label.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(kind.label, Modifier.alignByBaseline())
+            // Only the address, so that copying it takes nothing else along.
+            SelectionContainer(Modifier.alignByBaseline()) {
+                Text("https://$host:8443", fontFamily = FontFamily.Monospace, fontSize = 18.sp)
+            }
+        }
     }
-    if (hosts.isNotEmpty()) {
+    if (addresses.isNotEmpty()) {
         Text(
             "The browser warns about the certificate once for each address. That is expected: the phone made it itself.",
             style = MaterialTheme.typography.bodySmall,
