@@ -11,7 +11,7 @@ import org.webrtc.ThreadUtils
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The phone's end of the WebRTC connection: sends the VM's screen, and joins the browser's data
+ * The phone's end of the WebRTC connection: sends the VM's screen and sound, and joins the browser's data
  * channel with [bridge]. One browser at a time. A new offer replaces the previous connection.
  *
  * Whatever arrives is handed to one thread, "stream", which owns every object of libwebrtc.
@@ -28,6 +28,8 @@ class Peer(
     private val closed = AtomicBoolean()
     private val backlog = Backlog(MAX_BACKLOG)
 
+    private val sound = GuestAudio()
+
     private val mutableStats = MutableStateFlow<StreamStats?>(null)
 
     /** Null while no browser is connected. */
@@ -42,6 +44,9 @@ class Peer(
     private var startProblem: String? = null
     private var engine: StreamEngine? = null
     private var connection: Connection? = null
+
+    /** Takes what Linux plays, see [GuestAudio.feed]. From any thread; heard only while a browser is connected. */
+    fun play(pcm: ByteArray) = sound.feed(pcm)
 
     override fun onOpen(send: (String) -> Unit) {
         overflowed = false
@@ -107,9 +112,9 @@ class Peer(
     private fun connect(offer: String) {
         disconnect()
         try {
-            val engine = engine ?: StreamEngine(context, log).also { engine = it }
+            val engine = engine ?: StreamEngine(context, sound, log).also { engine = it }
             if (!engine.encoders.available) return fail("This phone offers no hardware H.264 encoder.")
-            connection = Connection(engine, vm, bridge, handler, send, log, { mutableStats.value = it }, ::ended)
+            connection = Connection(engine, vm, sound, bridge, handler, send, log, { mutableStats.value = it }, ::ended)
         } catch (e: RuntimeException) {
             return notStarted(e)
         } catch (e: LinkageError) {

@@ -25,6 +25,7 @@ import java.nio.ByteBuffer
 internal class Connection(
     private val engine: StreamEngine,
     private val vm: VmController,
+    audio: GuestAudio,
     private val bridge: ControlBridge,
     private val handler: Handler,
     private val send: (String) -> Unit,
@@ -37,11 +38,13 @@ internal class Connection(
     // time stamps are already on its clock.
     private val source = engine.factory.createVideoSource(true, false)
     private val track = engine.factory.createVideoTrack("screen", source)
+    private val sound = SoundTrack(engine, audio, ::onThread, log)
     private val peer: PeerConnection = engine.factory.createPeerConnection(
         // No servers: only addresses of this phone are offered.
         PeerConnection.RTCConfiguration(emptyList()),
         Events(),
     ) ?: run {
+        sound.close()
         track.dispose()
         source.dispose()
         error("libwebrtc made no connection")
@@ -87,11 +90,14 @@ internal class Connection(
     private fun answer() {
         early?.forEach(peer::addIceCandidate)
         early = null
-        val video = peer.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+        // Asked for once: asking again disposes these.
+        val transceivers = peer.transceivers
+        val video = transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
             ?: return onEnd(this, "The browser asked for no picture.")
         video.sender.setTrack(track, false)
         video.sender.streams = listOf("vmdroid")
         video.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
+        transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }?.let(sound::attach)
         val parameters = video.sender.parameters
         parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         if (!video.sender.setParameters(parameters)) log("libwebrtc refused to keep the resolution")
@@ -122,7 +128,12 @@ internal class Connection(
         if (!SignalMessages.sendsH264(answer.description)) return onEnd(this, "This browser cannot show the phone's H.264 video.")
         // First, because applying it starts the search for candidates, which must come later.
         send(SignalMessages.answer(answer.description))
-        peer.setLocalDescription(Description(onSet = { limit(sender) }), answer)
+        peer.setLocalDescription(Description(onSet = { applied(sender) }), answer)
+    }
+
+    private fun applied(video: RtpSender) {
+        limit(video)
+        sound.start()
     }
 
     private fun stateChanged(state: PeerConnection.PeerConnectionState) {
@@ -227,10 +238,12 @@ internal class Connection(
             channel?.unregisterObserver()
             channel?.dispose()
         }
+        step { sound.stop() }
         // Waits for callbacks that are running, and disposes the senders and transceivers too.
         step { peer.dispose() }
         step { track.dispose() }
         step { source.dispose() }
+        step { sound.close() }
         step { showStats(null) }
         // The bridge first: until then a delayed change of size could switch the display on again.
         step { bridge.onClose() }

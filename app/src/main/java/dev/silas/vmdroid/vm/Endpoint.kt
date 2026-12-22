@@ -75,6 +75,8 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     }
     private val announcer = Announcer(context, vm::log)
 
+    private val play: (ByteArray) -> Unit = { peer?.play(it) }
+
     /** Only used on [worker]. */
     private var server: WebServer? = null
 
@@ -92,6 +94,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     /** Returns at once. How it went shows in [view]. */
     fun start() {
         peerProblem?.let(vm::log)
+        vm.onSound = play
         worker.execute(::startServer)
         // Every kind of network, a VPN too: the server listens on all of them.
         guarded("Watching the networks") {
@@ -169,6 +172,8 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     fun close() {
         // Fails if this never started.
         guarded("Leaving the networks") { connectivity.unregisterNetworkCallback(networks) }
+        // The next run may have set its own.
+        if (vm.onSound === play) vm.onSound = {}
         scope.cancel()
         worker.execute {
             // An encoder that hangs must not keep the port, nor the next run waiting.
