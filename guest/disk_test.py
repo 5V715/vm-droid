@@ -187,7 +187,10 @@ def unlock():
             assert link.state() == "locked"
             refused(link, DISK_UNLOCK, NEW_KEY, "wrong key")
             refused(link, DISK_FORMAT, two_keys(NEW_KEY, RECOVERY_KEY), "not blank")
-        with fake_phone.DiskLink(STREAM) as link:  # the phone may come back
+        # The phone may come back. A serial port has no connections, so the guest only notices a
+        # change of phones if there is a moment without one. With vsock each has its own.
+        time.sleep(2)
+        with fake_phone.DiskLink(STREAM) as link:
             assert link.state() == "locked"
             assert accepted(link, DISK_UNLOCK, DISK_KEY) == []  # nothing to update
         vm.hello()
