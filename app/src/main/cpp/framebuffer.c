@@ -166,6 +166,7 @@ JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(
     if (!window) return -1;
     jmethodID on_size = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, listener), "onSize", "(II)V");
     if (!on_size) {
+        (*env)->ExceptionClear(env);
         ANativeWindow_release(window);
         return -5;
     }
@@ -202,6 +203,7 @@ JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(
             }
             (*env)->CallVoidMethod(env, listener, on_size, w, h);
             if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env); // the result reports it; nothing above would catch it
                 result = -5;
                 break;
             }
