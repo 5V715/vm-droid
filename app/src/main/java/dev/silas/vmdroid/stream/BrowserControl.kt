@@ -71,10 +71,27 @@ class BrowserControl(
         val session = current ?: return
         current = null
         // Otherwise a key that was down when the browser vanished would repeat forever.
-        for ((type, held) in session.held.groupBy { it.type }) {
-            send(type, Protocol.input(held.map { InputEvent(EV_KEY, it.code, 0) }))
+        val refused = letGo(session.held)
+        if (refused.isNotEmpty()) {
+            log("Linux did not take the release of ${refused.size} held keys, trying again")
+            letGoLater(refused, RELEASE_TRIES)
         }
         session.drops.forEach { (problem, count) -> log("Dropped from the browser: $count with $problem") }
+    }
+
+    /** Returns what the guest did not take. */
+    private fun letGo(held: Set<Held>): Set<Held> = held.groupBy { it.type }
+        .filterNot { (type, keys) -> send(type, Protocol.input(keys.map { InputEvent(EV_KEY, it.code, 0) })) }
+        .values.flatten().toSet()
+
+    private fun letGoLater(held: Set<Held>, tries: Int) {
+        if (held.isNotEmpty() && tries > 0) schedule(RELEASE_INTERVAL_MS) { letGoAgain(held, tries - 1) }
+    }
+
+    @Synchronized
+    private fun letGoAgain(held: Set<Held>, tries: Int) {
+        // What a newer connection holds down is its own to release.
+        letGoLater(letGo(held - current?.held.orEmpty()), tries)
     }
 
     // Each of these returns why the message, or a part of it, was dropped.
@@ -127,8 +144,10 @@ class BrowserControl(
     @Synchronized
     private fun applyPending(session: Session) {
         if (session !== current) return
-        session.pendingSize?.let { apply(session, it) }
+        // Cleared first: if applying fails, a size left here would keep later ones waiting for ever.
+        val size = session.pendingSize ?: return
         session.pendingSize = null
+        apply(session, size)
     }
 
     private fun apply(session: Session, size: WindowSize) {
@@ -143,6 +162,10 @@ class BrowserControl(
 
         /** Two per second. */
         const val SIZE_INTERVAL_MS = 500L
+
+        /** The link to the guest is usually back within a second. */
+        const val RELEASE_TRIES = 5
+        const val RELEASE_INTERVAL_MS = 200L
     }
 }
 

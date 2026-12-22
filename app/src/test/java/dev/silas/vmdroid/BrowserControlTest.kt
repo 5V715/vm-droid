@@ -8,6 +8,7 @@ import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.stream.BrowserControl
 import dev.silas.vmdroid.vm.DisplayMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -23,9 +24,14 @@ class BrowserControlTest {
     private var linked = true
     private var limits = 1920 to 1200
 
+    private var displayFails = false
+
     private val control = BrowserControl(
         send = { type, payload -> if (linked) sent += type to payload.toList(); linked },
-        setDisplay = { modes += time to it },
+        setDisplay = {
+            check(!displayFails) { "no display" }
+            modes += time to it
+        },
         limits = { limits },
         now = { time },
         schedule = { delay, action -> timers += time + delay to action },
@@ -252,5 +258,65 @@ class BrowserControlTest {
         control.onOpen {}
         control.onClose()
         assertEquals(emptyList<String>(), lines)
+    }
+
+    @Test
+    fun aRefusedReleaseOnCloseIsTriedAgain() {
+        send(Protocol.INPUT, event(EV_KEY, 30, 1), event(EV_KEY, 31, 1))
+        send(Protocol.ABS_INPUT, event(EV_KEY, 0x110, 1))
+        sent.clear()
+        linked = false
+        control.onClose()
+        pass(500)
+        assertEquals(emptyList<Any>(), sent)
+        linked = true
+        pass(200)
+        assertEquals(
+            listOf(expected(Protocol.INPUT, event(EV_KEY, 30, 0), event(EV_KEY, 31, 0)), expected(Protocol.ABS_INPUT, event(EV_KEY, 0x110, 0))),
+            sent,
+        )
+        pass(5_000)
+        assertEquals("only once", 2, sent.size)
+        assertEquals("logged once: $lines", 1, lines.size)
+    }
+
+    @Test
+    fun aRefusedReleaseIsGivenUpAfterFiveMoreTries() {
+        send(Protocol.INPUT, event(EV_KEY, 30, 1))
+        sent.clear()
+        linked = false
+        control.onClose()
+        pass(1_000)
+        assertEquals(emptyList<Any>(), timers)
+        linked = true
+        pass(5_000)
+        assertEquals(emptyList<Any>(), sent)
+        assertEquals("logged once: $lines", 1, lines.size)
+    }
+
+    @Test
+    fun aLateReleaseLeavesOutWhatTheNextConnectionPressed() {
+        send(Protocol.INPUT, event(EV_KEY, 30, 1), event(EV_KEY, 31, 1))
+        linked = false
+        control.onClose()
+        linked = true
+        control.onOpen {}
+        send(Protocol.INPUT, event(EV_KEY, 30, 1))
+        sent.clear()
+        pass(1_000)
+        assertEquals(listOf(expected(Protocol.INPUT, event(EV_KEY, 31, 0))), sent)
+    }
+
+    @Test
+    fun aFailingDisplayDoesNotStopLaterSizes() {
+        size(800, 600)
+        size(900, 600)
+        displayFails = true
+        assertThrows(IllegalStateException::class.java) { pass(500) }
+        displayFails = false
+        pass(500)
+        size(1000, 700)
+        pass(500)
+        assertEquals(listOf(800, 1000), modes.map { it.second.width })
     }
 }
