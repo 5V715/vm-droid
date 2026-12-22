@@ -56,6 +56,7 @@ internal class Connection(
     private var closed = false
     private var channel: DataChannel? = null
     private var channelOpen = false
+    private var dropLogged = false
     private var capturer: FramebufferCapturer? = null
     private val watch = PictureWatch()
     private var stoppedBefore = false
@@ -221,7 +222,15 @@ internal class Connection(
     }
 
     private fun sendToBrowser(data: ByteArray) = onThread {
-        channel?.takeIf { it.state() == DataChannel.State.OPEN }?.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+        // Linux decides how much it copies. A browser that does not take it loses texts, not the channel,
+        // which libwebrtc would close when its own buffer is full.
+        val open = channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return@onThread
+        if (open.bufferedAmount() + data.size <= MAX_BUFFERED) {
+            open.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+        } else if (!dropLogged) {
+            dropLogged = true
+            log("The browser takes Linux's clipboard too slowly, some of it was dropped")
+        }
     }
 
     /** Hands [event] over to the connection's thread, which drops it if the connection is closed by then. */
@@ -350,5 +359,6 @@ internal class Connection(
         const val MAX_CANDIDATES = 256
         const val MAX_MESSAGE = 64 * 1024
         const val MAX_BACKLOG = 4L * 1024 * 1024
+        const val MAX_BUFFERED = 8L * 1024 * 1024
     }
 }

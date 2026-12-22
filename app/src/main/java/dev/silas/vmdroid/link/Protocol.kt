@@ -26,7 +26,7 @@ object Protocol {
     /** 16-bit stereo at 48 kHz, little endian. Empty when Linux goes silent. */
     const val AUDIO = 18
 
-    /** Text copied on the phone, for Linux's clipboard. */
+    /** Text copied on the browser's computer, for Linux's clipboard. */
     const val CLIPBOARD = 6
 
     /** A controller's buttons and sticks: u8 pad, then events like INPUT, see guest/agent/glassvm_agent.py. */
@@ -39,7 +39,7 @@ object Protocol {
     const val MIC_ON = 22
     const val MIC_OFF = 23
 
-    /** Text copied in Linux, for the phone's clipboard. */
+    /** Text copied in Linux, for the clipboard of the browser's computer. */
     const val GUEST_CLIPBOARD = 21
 
     /** A request of Linux for the shared folder, and the answer, see files/FileServer.kt. */
@@ -66,6 +66,21 @@ object Protocol {
 
     /** Only from the browser to the app: u16 width and u16 height of its window. Never sent to the guest. */
     const val SIZE = 30
+
+    /**
+     * Only between the browser and the app: a clipboard text in parts, see stream/ClipboardParts.kt.
+     * BEGIN is the u32 length of the whole text, END is empty.
+     */
+    const val CLIPBOARD_BEGIN = 31
+    const val CLIPBOARD_PART = 32
+    const val CLIPBOARD_END = 33
+    const val GUEST_CLIPBOARD_BEGIN = 34
+    const val GUEST_CLIPBOARD_PART = 35
+    const val GUEST_CLIPBOARD_END = 36
+
+    /** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
+    const val CLIPBOARD_LIMIT = 1024 * 1024
+    const val CLIPBOARD_PART_SIZE = 48 * 1024
 
     class Message(val type: Int, val payload: ByteArray)
 

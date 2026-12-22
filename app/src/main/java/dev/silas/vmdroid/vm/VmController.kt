@@ -1,10 +1,6 @@
 package dev.silas.vmdroid.vm
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.os.Build
 import android.os.StatFs
 import android.system.Os
@@ -16,7 +12,6 @@ import dev.silas.vmdroid.avf.VmSpec
 import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.files.AndroidTree
 import dev.silas.vmdroid.files.FileServer
-import dev.silas.vmdroid.keys.RecoveryKey
 import dev.silas.vmdroid.link.AudioLink
 import dev.silas.vmdroid.link.ClipboardSync
 import dev.silas.vmdroid.link.DiskLink
@@ -61,37 +56,8 @@ class VmController(
     private val mutableState = MutableStateFlow<VmState>(VmState.Off())
     val state: StateFlow<VmState> = mutableState
 
-    private val clipboardManager = context.getSystemService(ClipboardManager::class.java)
-    private val mainHandler = Handler(Looper.getMainLooper())
-
-    /** Text copied on the phone goes to Linux and back. */
-    private val clipboard = ClipboardSync({ send(Protocol.CLIPBOARD, it.encodeToByteArray()) }) { text ->
-        mainHandler.post { clipboardManager.setPrimaryClip(ClipData.newPlainText("Linux", text)) }
-    }
-
-    @Volatile
-    private var lastClipTime = -1L
-
-    init {
-        clipboardManager.addPrimaryClipChangedListener { checkPhoneClipboard() }
-    }
-
-    /**
-     * Android lets only the app in focus read the clipboard, and says so each time with a message.
-     * So it is read only when the clip is new, and also when the app gets the focus back.
-     */
-    fun checkPhoneClipboard(force: Boolean = false) {
-        mainHandler.post {
-            val description = clipboardManager.primaryClipDescription ?: return@post
-            // It is meant for a password manager on the phone, not for Linux or a browser.
-            if (description.label?.toString() == RecoveryKey.CLIP_LABEL) return@post
-            if (!force && description.timestamp == lastClipTime) return@post
-            val clip = runCatching { clipboardManager.primaryClip }.getOrNull() ?: return@post
-            lastClipTime = description.timestamp
-            val text = if (clip.itemCount > 0) clip.getItemAt(0).coerceToText(context)?.toString() else null
-            clipboard.fromPhone(text)
-        }
-    }
+    /** Text copied on the browser's computer goes to Linux and back. */
+    val clipboard = ClipboardSync { send(Protocol.CLIPBOARD, it.encodeToByteArray()) }
 
     private val mutableLog = MutableStateFlow<List<String>>(emptyList())
     val log: StateFlow<List<String>> = mutableLog
@@ -215,8 +181,7 @@ class VmController(
                     if (guest.hasOlderImage) {
                         log("This Linux image is older than the installed system. Import the newer image again.")
                     }
-                    clipboard.reset()
-                    checkPhoneClipboard(force = true)
+                    clipboard.linuxConnected()
                 }
                 mutableState.update {
                     val active = it is VmState.Booting || it is VmState.Running
@@ -251,6 +216,7 @@ class VmController(
         } finally {
             link = null
             control?.close()
+            clipboard.forget()
             audio.close()
             files.close()
             running.kill()

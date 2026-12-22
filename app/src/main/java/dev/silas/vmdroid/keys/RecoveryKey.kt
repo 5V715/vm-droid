@@ -10,9 +10,6 @@ object RecoveryKey {
 
     const val MALFORMED = "That is not a recovery key."
 
-    /** Marks a copied recovery key, so that the clipboard link does not pass it on to Linux. */
-    const val CLIP_LABEL = "VM Droid recovery key"
-
     /** 160 bits as 8 groups of 4. */
     fun generate(random: SecureRandom): String =
         format(String(CharArray(LENGTH) { ALPHABET[random.nextInt(ALPHABET.length)] }))

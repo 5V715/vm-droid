@@ -117,12 +117,6 @@ class MainActivity : FragmentActivity() {
         super.onDestroy()
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        // Something may have been copied in another app meanwhile.
-        if (hasFocus) vm.checkPhoneClipboard()
-    }
-
     fun refreshSetup() {
         ui.fingerprint = vmDroid.keyWrapper.canCreate
         if (ui.fingerprint && starter.step.value == StartStep.NeedFingerprintSetup) starter.leave()

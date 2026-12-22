@@ -1,5 +1,6 @@
 package dev.silas.vmdroid
 
+import dev.silas.vmdroid.link.ClipboardSync
 import dev.silas.vmdroid.link.InputEvent
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_ABS
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_KEY
@@ -12,6 +13,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.DataInputStream
 import java.nio.ByteBuffer
 
 class BrowserControlTest {
@@ -26,7 +28,11 @@ class BrowserControlTest {
 
     private var displayFails = false
 
+    private val clipboard = ClipboardSync { if (linked) sent += Protocol.CLIPBOARD to it.encodeToByteArray().toList(); linked }
+    private val toBrowser = mutableListOf<ByteArray>()
+
     private val control = BrowserControl(
+        clipboard = clipboard,
         send = { type, payload -> if (linked) sent += type to payload.toList(); linked },
         setDisplay = {
             check(!displayFails) { "no display" }
@@ -39,7 +45,128 @@ class BrowserControlTest {
     )
 
     @Before
-    fun open() = control.onOpen {}
+    fun open() = control.onOpen { toBrowser += it }
+
+    private fun paste(text: String) = control.onMessage(Protocol.encode(Protocol.CLIPBOARD, text.toByteArray()))
+    private fun begin(total: Int) =
+        control.onMessage(Protocol.encode(Protocol.CLIPBOARD_BEGIN, ByteBuffer.allocate(4).putInt(total).array()))
+    private fun part(bytes: ByteArray) = control.onMessage(Protocol.encode(Protocol.CLIPBOARD_PART, bytes))
+    private fun end() = control.onMessage(Protocol.encode(Protocol.CLIPBOARD_END))
+    private fun chunked(bytes: ByteArray) {
+        begin(bytes.size)
+        bytes.asList().chunked(Protocol.CLIPBOARD_PART_SIZE).forEach { part(it.toByteArray()) }
+        end()
+    }
+    private fun clipped(text: String) = Protocol.CLIPBOARD to text.toByteArray().toList()
+
+    @Test
+    fun clipboardFromBrowserReachesTheGuest() {
+        paste("Grüße 👋\r\n")
+        // Split inside a character: only the whole text has to be UTF-8.
+        val long = "é".repeat(Protocol.CLIPBOARD_LIMIT / 2)
+        val bytes = long.toByteArray()
+        begin(bytes.size)
+        part(bytes.copyOfRange(0, 1))
+        bytes.copyOfRange(1, bytes.size).asList().chunked(Protocol.CLIPBOARD_PART_SIZE).forEach { part(it.toByteArray()) }
+        end()
+        assertEquals(listOf(clipped("Grüße 👋\r\n"), clipped(long)), sent)
+    }
+
+    @Test
+    fun oversizedClipboardIsDropped() { // 1 MiB + 1
+        val tooLong = "a".repeat(Protocol.CLIPBOARD_LIMIT + 1)
+        paste(tooLong)
+        chunked(tooLong.toByteArray())
+        for (total in listOf(0, -1, Int.MIN_VALUE, Int.MAX_VALUE)) {
+            begin(total)
+            part(byteArrayOf(97))
+            end()
+        }
+        assertEquals(emptyList<Any>(), sent)
+        control.onClose()
+        assertEquals(lines.toString(), 1, lines.size)
+    }
+
+    @Test
+    fun brokenClipboardTextsAreDroppedWhole() {
+        paste("")
+        control.onMessage(Protocol.encode(Protocol.CLIPBOARD, byteArrayOf(0xc3.toByte(), 0x28)))
+        // No beginning.
+        part(byteArrayOf(97))
+        end()
+        end()
+        // More than announced, and what follows of it.
+        begin(2)
+        part(byteArrayOf(97, 98, 99))
+        part(byteArrayOf(97, 98))
+        end()
+        // Less than announced.
+        begin(3)
+        part(byteArrayOf(97))
+        end()
+        // A part that is larger than parts may be.
+        begin(60_000)
+        part(ByteArray(Protocol.CLIPBOARD_PART_SIZE + 1) { 97 })
+        part(ByteArray(60_000 - Protocol.CLIPBOARD_PART_SIZE - 1) { 97 })
+        end()
+        chunked(byteArrayOf(97, 0xe2.toByte(), 0x82.toByte()))
+        // An END is empty, a BEGIN is four bytes.
+        begin(1)
+        part(byteArrayOf(97))
+        control.onMessage(Protocol.encode(Protocol.CLIPBOARD_END, byteArrayOf(1)))
+        control.onMessage(Protocol.encode(Protocol.CLIPBOARD_BEGIN, byteArrayOf(0, 0, 1)))
+        part(byteArrayOf(97))
+        end()
+        assertEquals(emptyList<Any>(), sent)
+    }
+
+    @Test
+    fun aNewBeginningOrConnectionDiscardsAnUnfinishedClipboardText() {
+        begin(10)
+        part("old".toByteArray())
+        chunked("new".toByteArray())
+        begin(6)
+        part("old".toByteArray())
+        control.onClose()
+        control.onOpen {}
+        part("old".toByteArray())
+        end()
+        assertEquals(listOf(clipped("new")), sent)
+    }
+
+    @Test
+    fun guestClipboardReachesTheBrowser() {
+        clipboard.fromLinux("aus Linux")
+        assertEquals(listOf(Protocol.encode(Protocol.GUEST_CLIPBOARD, "aus Linux".toByteArray()).toList()), toBrowser.map { it.toList() })
+        toBrowser.clear()
+        val long = "ü".repeat(Protocol.CLIPBOARD_PART_SIZE)
+        clipboard.fromLinux(long)
+        val frames = toBrowser.map { Protocol.read(DataInputStream(it.inputStream())) }
+        assertEquals(
+            listOf(Protocol.GUEST_CLIPBOARD_BEGIN, Protocol.GUEST_CLIPBOARD_PART, Protocol.GUEST_CLIPBOARD_PART, Protocol.GUEST_CLIPBOARD_END),
+            frames.map { it.type },
+        )
+        assertEquals(long.toByteArray().size, ByteBuffer.wrap(frames.first().payload).int)
+        assertTrue(frames.all { it.payload.size <= Protocol.CLIPBOARD_PART_SIZE })
+        assertEquals(long, (frames[1].payload + frames[2].payload).decodeToString())
+        toBrowser.clear()
+        control.onClose()
+        clipboard.fromLinux("nobody there")
+        assertEquals(0, toBrowser.size)
+        control.onOpen { toBrowser += it }
+        assertEquals(listOf(Protocol.encode(Protocol.GUEST_CLIPBOARD, "nobody there".toByteArray()).toList()), toBrowser.map { it.toList() })
+    }
+
+    @Test
+    fun sameTextIsNotSentBack() {
+        paste("from the browser")
+        clipboard.fromLinux("from the browser")
+        assertEquals(0, toBrowser.size)
+        clipboard.fromLinux("from Linux")
+        paste("from Linux")
+        assertEquals(1, toBrowser.size)
+        assertEquals(listOf(clipped("from the browser")), sent)
+    }
 
     /** Lets time pass and runs the timers that are due, in order. */
     private fun pass(ms: Long) {
@@ -87,7 +214,10 @@ class BrowserControlTest {
     @Test
     fun unknownTypesAreDropped() {
         // Valid payloads for some of them, so that only the type can be the reason.
-        for (type in (0..255) - listOf(Protocol.INPUT, Protocol.ABS_INPUT, Protocol.TEXT, Protocol.SIZE)) {
+        for (type in (0..255) - listOf(
+            Protocol.INPUT, Protocol.ABS_INPUT, Protocol.TEXT, Protocol.SIZE,
+            Protocol.CLIPBOARD, Protocol.CLIPBOARD_BEGIN, Protocol.CLIPBOARD_PART, Protocol.CLIPBOARD_END,
+        )) {
             control.onMessage(Protocol.encode(type))
             control.onMessage(Protocol.encode(type, "text".toByteArray()))
             control.onMessage(Protocol.encode(type, Protocol.start(1280, 720, 60)))

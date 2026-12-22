@@ -1,5 +1,6 @@
 package dev.silas.vmdroid.stream
 
+import dev.silas.vmdroid.link.ClipboardSync
 import dev.silas.vmdroid.link.InputEvent
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_ABS
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_KEY
@@ -7,10 +8,10 @@ import dev.silas.vmdroid.link.InputEvent.Companion.EV_REL
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.vm.DisplayMode
 import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 
 /**
- * What the browser may do to Linux: type, move the pointer, and say how large its window is.
+ * What the browser may do to Linux: type, move the pointer, say how large its window is, and share
+ * the clipboard.
  *
  * The browser is not trusted. A message is checked completely before any of it is used, and only the
  * types in [onMessage] get through at all, so the page cannot shut Linux down, for example.
@@ -18,6 +19,7 @@ import java.nio.charset.CharacterCodingException
  * Safe from any thread, since [schedule] may use another one than the connection.
  */
 class BrowserControl(
+    private val clipboard: ClipboardSync,
     /** Hands a message to the guest without waiting. False if it did not take it. */
     private val send: (Int, ByteArray) -> Boolean,
     private val setDisplay: (DisplayMode) -> Unit,
@@ -41,6 +43,7 @@ class BrowserControl(
         /** Waits for its turn. There is a timer exactly while this is set. */
         var pendingSize: WindowSize? = null
         val drops = mutableMapOf<String, Int>()
+        val assembly = ClipboardAssembly()
     }
 
     private var current: Session? = null
@@ -48,6 +51,7 @@ class BrowserControl(
     @Synchronized
     override fun onOpen(sendToBrowser: (ByteArray) -> Unit) {
         current = Session()
+        clipboard.connect { text -> ClipboardParts.forBrowser(text).forEach(sendToBrowser) }
     }
 
     @Synchronized
@@ -59,6 +63,10 @@ class BrowserControl(
                 Protocol.INPUT, Protocol.ABS_INPUT -> input(session, type, payload)
                 Protocol.TEXT -> text(payload)
                 Protocol.SIZE -> size(session, payload)
+                Protocol.CLIPBOARD -> clipboardText(payload)
+                Protocol.CLIPBOARD_BEGIN -> session.assembly.begin(payload)
+                Protocol.CLIPBOARD_PART -> session.assembly.part(payload)
+                Protocol.CLIPBOARD_END -> session.assembly.end(payload, clipboard::fromBrowser)
                 else -> "a type that is not allowed"
             }
         }
@@ -70,6 +78,7 @@ class BrowserControl(
     override fun onClose() {
         val session = current ?: return
         current = null
+        clipboard.disconnect()
         // Otherwise a key that was down when the browser vanished would repeat forever.
         val refused = letGo(session.held)
         if (refused.isNotEmpty()) {
@@ -117,6 +126,12 @@ class BrowserControl(
     private fun text(payload: ByteArray): String? {
         if (!BrowserMessages.isText(payload)) return "text that is too long or not UTF-8"
         send(Protocol.TEXT, payload)
+        return null
+    }
+
+    private fun clipboardText(payload: ByteArray): String? {
+        if (payload.size !in 1..Protocol.CLIPBOARD_LIMIT) return "a clipboard text that is empty or too long"
+        clipboard.fromBrowser(ClipboardParts.utf8(payload) ?: return "a clipboard text that is not UTF-8")
         return null
     }
 
@@ -214,13 +229,5 @@ private object BrowserMessages {
         return events.takeIf { it.all(if (type == Protocol.ABS_INPUT) ::isAbsolute else ::isRelative) }
     }
 
-    fun isText(payload: ByteArray): Boolean {
-        if (payload.size > MAX_TEXT) return false
-        return try {
-            payload.decodeToString(throwOnInvalidSequence = true)
-            true
-        } catch (_: CharacterCodingException) {
-            false
-        }
-    }
+    fun isText(payload: ByteArray) = payload.size <= MAX_TEXT && ClipboardParts.utf8(payload) != null
 }

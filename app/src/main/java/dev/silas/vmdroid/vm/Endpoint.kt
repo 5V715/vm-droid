@@ -53,6 +53,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     val sessions = Sessions(random, SystemClock::elapsedRealtime)
 
     private val control = BrowserControl(
+        clipboard = vm.clipboard,
         send = vm::send,
         setDisplay = vm::setDisplay,
         limits = { settings.current.value.run { maxWidth to maxHeight } },

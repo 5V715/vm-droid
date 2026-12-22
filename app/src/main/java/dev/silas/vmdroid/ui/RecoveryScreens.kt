@@ -70,7 +70,7 @@ internal fun ColumnScope.SaveRecoveryKey(key: String, onSaved: () -> Unit, onLea
 
 /** Marked as sensitive, so that Android does not show the text when it is copied. */
 private fun copy(context: Context, key: String) {
-    val clip = ClipData.newPlainText(RecoveryKey.CLIP_LABEL, key)
+    val clip = ClipData.newPlainText("VM Droid recovery key", key)
     clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }

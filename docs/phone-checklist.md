@@ -100,3 +100,13 @@ browser on the same Wi-Fi.
       Log has "Network interfaces: …" and "Stream address offered: …" lines with that address.
 - [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access.
 - [ ] A short sound right after a silence, such as a notification, plays without a click or a gap in its first moments.
+- [ ] Clipboard, in Chrome (allow clipboard access when it asks): copy a text on the computer, click the desktop, paste in Linux:
+      it is that text. Also copy on the computer and press Ctrl+V (Cmd+V on macOS) straight after switching to the page.
+- [ ] Copy a text in Linux, paste it in a program on the computer. Also copy in Linux while the browser is in another window,
+      and before logging in: it arrives when the page gets the focus, or connects.
+- [ ] A text of over 100 000 characters, with umlauts and emoji, arrives complete from the computer to Linux and from Linux
+      to the computer.
+- [ ] Firefox and Safari: Ctrl+V (Cmd+V) pastes the computer's text in Linux, also Ctrl+Shift+V in a terminal. After copying
+      in Linux, the toolbar shows the text, and Copy puts it on the computer. No paste popup comes up while typing.
+- [ ] Deny clipboard access in Chrome: the toolbar says so, and Ctrl+V and Copy work as in Firefox.
+- [ ] Nothing of all this appears in the phone's own clipboard, and what is copied on the phone does not reach Linux.
