@@ -17,6 +17,9 @@ sealed interface DiskOpen {
 
 /** Holds the keys for one start sequence only, which may boot the VM several times. */
 class StartKeys(open: DiskOpen) {
+    /** Whether the phone has to store a new key once the disk has opened with it. */
+    val hasNewKey = open is DiskOpen.Install || open is DiskOpen.Recover && open.newKey != null
+
     /** How the next boot opens the disk. After [clear] there is nothing useful in it. */
     @Volatile
     var open: DiskOpen = open

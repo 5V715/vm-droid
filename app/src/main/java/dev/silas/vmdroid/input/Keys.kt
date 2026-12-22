@@ -1,6 +1,6 @@
 package dev.silas.vmdroid.input
 
-/** Linux key codes (input-event-codes.h) for the on-screen keys and shortcuts. */
+/** Linux key codes (input-event-codes.h) for shortcuts. */
 enum class Key(val code: Int) {
     ESC(1), BACKSPACE(14), TAB(15), ENTER(28), CTRL(29), SHIFT(42), ALT(56), SPACE(57),
     HOME(102), UP(103), PAGE_UP(104), LEFT(105), RIGHT(106), END(107), DOWN(108), PAGE_DOWN(109),
@@ -28,7 +28,7 @@ object KeyCodes {
 
     private val QWERTZ = setOf("de", "at", "ch")
 
-    /** Layouts offered in the settings. */
+    /** The keyboard layouts that the settings offer. */
     val LAYOUTS = listOf("de", "us", "gb", "ch", "at")
 
     fun defaultLayout(country: String): String = country.lowercase().takeIf { it in LAYOUTS } ?: "us"
