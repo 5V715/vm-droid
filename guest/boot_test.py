@@ -78,11 +78,11 @@ class Screen:
 
 def check_menu(before, after, x, y):
     """The menu opens with its corner at the pointer, so that is where the picture has to change."""
-    changed = np.abs(before - after).max(axis=2) > 16
+    changed = (np.abs(before - after).max(axis=2) > 16)[:-40]  # without the bar at the bottom and its clock
     height, width = changed.shape
     print(f"  right click at {x},{y}")
     # What else changed, for the log: the pointer itself, for example.
-    for top in range(40, height, 40):  # without the bar and its clock
+    for top in range(0, height, 40):
         for left in range(0, width, 40):
             tile = changed[top:top + 40, left:left + 40]
             if tile.any() and not (x - 40 < left < x + 240 and y - 40 < top < y + 320):
@@ -91,7 +91,7 @@ def check_menu(before, after, x, y):
                 print(f"    {tile.sum()} pixels from {left + columns.min()},{top + rows.min()} to {left + columns.max()},"
                       f"{top + rows.max()}, the first from {before[at]} to {after[at]}")
     here = changed[y + 10:y + 110, x + 10:x + 80].mean()
-    far_x, far_y = (0 if x > width / 2 else width - 300), (40 if y > height / 2 else height - 200)
+    far_x, far_y = (0 if x > width / 2 else width - 300), (0 if y > height / 2 else height - 200)
     far = changed[far_y:far_y + 200, far_x:far_x + 300].mean()
     print(f"  changed there {here:.1%}, in the opposite corner {far:.1%}")
     assert here > 0.5, "the menu is not where the pointer is"
