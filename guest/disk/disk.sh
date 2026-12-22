@@ -24,7 +24,9 @@ data="${VMDROID_DATA:-/dev/vdb}"
 system="${VMDROID_SYSTEM:-/dev/vda}"
 name=vmdroid
 mapped="/dev/mapper/$name"
-work=/run/vmdroid
+work="${VMDROID_WORK:-/run/vmdroid}"
+# /run stays when Linux starts. The agent reads this there.
+image_version="${VMDROID_RUN:-/run/glassvm}/image-version"
 # Copied last, when everything else is safely on the disk. Without it an install did not finish.
 version=/etc/glassvm/version
 owned=/usr/share/glassvm/owned-files
@@ -36,6 +38,14 @@ fail() {
 
 mount_system() {
   mkdir -p "$work/system" && mount -t ext4 -o ro "$system" "$work/system" || fail "the system disk cannot be read"
+  tell_image_version
+}
+
+# Linux itself only sees its own version, not that of the system disk it was started with. Not worth
+# a failure: without the file the app just cannot tell that the image is old.
+tell_image_version() {
+  image="$(read_version "$work/system$version")"
+  [ "$image" = 0 ] || { mkdir -p "${image_version%/*}" && echo "$image" > "$image_version"; } || true
 }
 
 mount_data() {
@@ -85,6 +95,10 @@ look_at_disk() {
   esac
 }
 
+has_file_system() {
+  [ -n "$(blkid -p -o value -s TYPE "$mapped")" ]
+}
+
 has_slot() {
   # The status of the pipe is that of the loop.
   cryptsetup luksDump "$data" | while read -r word rest; do
@@ -102,12 +116,12 @@ open_slot() {
   fail "the disk could not be opened (cryptsetup code $code)"
 }
 
-# Counts the paths in a list into `total`. All must be absolute, without "..", and two levels deep.
+# Counts the paths in a list into `total`. All must be absolute, without "." and "..", and two levels deep.
 check_list() {
   total=0
   while read -r path; do
     case "$path" in
-      */../*|*/..|*/|*//*) return 1 ;;
+      */../*|*/..|*/./*|*/.|*/|*//*) return 1 ;;
       /*/*) total=$((total + 1)) ;;
       *) return 1 ;;
     esac
@@ -186,11 +200,22 @@ install)
   ;;
 
 boot)
-  [ -n "$(blkid -p -o value -s TYPE "$mapped")" ] || fail "the install did not finish"
   # Repairs what can be repaired without questions. 1 and 2 mean that it did; 2 also asks for a
   # restart, but only because of a root file system in use, and this one is not mounted yet.
   e2fsck -p "$mapped" >&2 < /dev/null
-  [ $? -lt 4 ] || fail "the Linux file system is damaged"
+  checked=$?
+  if [ $checked = 8 ] && ! has_file_system; then
+    # With -p it does not look for the superblock's copies by itself. These are where mkfs.ext4 puts
+    # the first ones on a disk of this size, and e2fsck restores the original from them.
+    for block in 32768 98304 163840; do
+      echo "vmdroid: no superblock, trying its copy in block $block" >&2
+      e2fsck -p -b $block -B 4096 "$mapped" >&2 < /dev/null
+      checked=$?
+      [ $checked = 8 ] || break
+    done
+  fi
+  has_file_system || fail "the install did not finish"
+  [ $checked -lt 4 ] || fail "the Linux file system is damaged"
   mount_data || fail "the Linux file system is damaged"
   [ -e "$work/data$version" ] || fail "the install did not finish"
   mount_system
@@ -212,7 +237,7 @@ boot)
       done=$((done + 1))
       from="$work/system$path" to="$work/data$path"
       mkdir -p "${to%/*}"
-      if [ -d "$from" ]; then
+      if [ -d "$from" ] && [ ! -L "$from" ]; then
         rsync -aHAX --numeric-ids --delete --exclude="${version#"$path"}" "$from/" "$to/" < /dev/null
       else
         rsync -aHAX --numeric-ids "$from" "$to" < /dev/null

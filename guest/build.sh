@@ -17,6 +17,9 @@ mmdebstrap --arch=arm64 --variant=apt \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
   trixie "$root" http://deb.debian.org/debian
 
+# Such as /usr/local/man. They are Debian's, not ours, see the list of owned files below.
+debian_links="$(cd "$root" && find usr/local -type l)"
+
 cp -r --no-preserve=ownership overlay/. "$root/"
 install -Dm644 agent/glassvm_agent.py "$root/usr/local/lib/glassvm/glassvm_agent.py"
 install -m644 agent/glassvm_files.py "$root/usr/local/lib/glassvm/glassvm_files.py"
@@ -68,17 +71,17 @@ chroot "$root" ldd "${driver#"$root"}" | tee /dev/stderr | { ! grep 'not found';
 
 # What an update takes from a newer system disk, and removes when a later version no longer lists it.
 # Everything else belongs to apt or to the person. In /usr/local that is all but our own files, so
-# these are listed one by one. Debian's packages put none there.
+# these are listed one by one. Debian's packages put no files there, only links.
 owned="$root/usr/share/glassvm/owned-files"
 mkdir -p "$(dirname "$owned")"
 {
   printf '%s\n' /usr/local/lib/glassvm /etc/glassvm "/lib/modules/$kernel"
-  (cd "$root" && find usr/local -type f) | sed 's|^|/|' | grep -v '^/usr/local/lib/glassvm/' | sort
+  (cd "$root" && find usr/local -type f -o -type l) | grep -vxF "$debian_links" | sed 's|^|/|' | grep -v '^/usr/local/lib/glassvm/' | sort
   (cd overlay && find . -type f -o -type l) | sed 's|^\.||' | grep -vE '^/(usr/local|etc/glassvm)/' | sort
   printf '%s\n' /etc/initramfs-tools/hooks/vmdroid-disk /etc/initramfs-tools/scripts/local-top/vmdroid-disk \
     /usr/share/glassvm/owned-files
 } > "$owned"
-while read -r path; do [ -e "$root$path" ] || { echo "not in the image: $path"; exit 1; }; done < "$owned"
+while read -r path; do [ -e "$root$path" ] || [ -L "$root$path" ] || { echo "not in the image: $path"; exit 1; }; done < "$owned"
 
 mount -t proc proc "$root/proc"
 # The chroot has no name resolution, so the description of Flathub is fetched out here.

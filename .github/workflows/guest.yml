@@ -24,7 +24,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu python3-numpy python3-pil \
             mmdebstrap debian-archive-keyring gcc libwayland-dev libwayland-bin pkg-config libvulkan-dev \
-            libegl-dev libgles-dev wayland-protocols
+            libegl-dev libgles-dev wayland-protocols cryptsetup-bin rsync
 
       - name: Agent tests
         working-directory: guest/agent
@@ -35,6 +35,9 @@ jobs:
           # With it the test can also try the vsock listener. Not every runner has it.
           sudo modprobe vsock_loopback || true
           python3 guest/disk/test_protocol.py
+
+      - name: Disk steps test
+        run: python3 guest/disk/test_disk.py
 
       - name: Vulkan layer tests
         run: make -C guest/vulkan-layer check
