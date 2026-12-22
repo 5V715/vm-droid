@@ -178,12 +178,14 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 
 ### Stream
 
-- **Library:** a prebuilt libwebrtc for Android (candidate: `io.getstream:stream-webrtc-android`;
-  the builder checks the current version and licence).
+- **Library:** a prebuilt libwebrtc for Android, `io.github.webrtc-sdk:android` (BSD-3-Clause, 16 KB
+  pages; newer than `io.getstream:stream-webrtc-android`, which has the same API).
 - **Video:** a custom capturer owns a `SurfaceTextureHelper`. glass-vm's native presenter writes the
   shared framebuffer to that helper's Surface exactly as it wrote to the glasses' Surface, so the
-  guest and `framebuffer.c` stay as they are. Frames are produced only when the guest's frame
-  counter advances; a still desktop sends nearly nothing. H.264 from the hardware encoder
+  guest stays as it is; `framebuffer.c` only also reports the frames' size. Frames are produced only
+  when the guest's frame counter advances. While the picture is still, the current frame is repeated
+  about once a second, so that a frame dropped by the encoder or the network cannot stay missing; a
+  still desktop sends nearly nothing. H.264 from the hardware encoder
   (`HardwareVideoEncoderFactory`); if the phone offers none, the app says so instead of encoding in
   software. Up to 60 fps. Bitrate adapts, 2 to 20 Mbit/s, starting at 8. Content hint "detail" in the
   browser and degradation preference "maintain resolution" on the phone, because text matters more
@@ -261,6 +263,6 @@ The app's statistics line and the Log give the real numbers.
 
 - The HTTPS/WebSocket server library (must do TLS on Android; Ktor is preferred if an engine fits).
 - How the initramfs step is built (initramfs-tools hook, a small C or shell helper for vsock).
-- The exact libwebrtc artefact and the audio path chosen after the spike.
+- The audio path chosen after the spike.
 - The order of work inside milestone 1, as long as the first deliverable is: encrypted boot with
   fingerprint, login with code, picture and input. Sound and clipboard may follow as a second step.

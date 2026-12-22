@@ -16,7 +16,8 @@ Things only a real phone can show; CI cannot check them.
 - [ ] After a restart of the VM the open page shows the new desktop.
 - [ ] The picture is sharp, not stretched and complete at the edges, also after the browser window changed its size (try 1920x1080 and an odd size).
 - [ ] The picture stays sharp when the network is throttled: fewer frames, not a smaller or blurred picture.
-- [ ] A still desktop sends under 100 kbit/s.
-- [ ] After typing one letter on a still desktop, that letter appears (a last frame that got lost would stay lost until the next change).
+- [ ] A still desktop sends under 100 kbit/s once it has settled (the picture is repeated once a second).
+- [ ] During heavy motion (a full-screen video at 1920x1080) on good Wi-Fi the bitrate rises clearly above 2.5 Mbit/s, up to 20.
+- [ ] After typing one letter on a still desktop, that letter appears, at the latest a second or two later.
 - [ ] `adb logcat -s VmDroid` shows the hardware encoder's name ("Video encoder: ...").
 - [ ] Reloading the page ten times leaves one stream and does not make the app's memory grow.

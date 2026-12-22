@@ -9,6 +9,7 @@ import org.webrtc.MediaStream
 import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.RtpParameters
+import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
@@ -50,12 +51,16 @@ internal class Connection(
     private var channel: DataChannel? = null
     private var channelOpen = false
     private var capturer: FramebufferCapturer? = null
-
-    /** Only touched by the presenters' threads, which follow one another. */
-    @Volatile
+    private val watch = PictureWatch()
     private var stoppedBefore = false
     private val meter = StatsMeter()
     private val tick = Runnable { guarded { everySecond() } }
+    private val retry = Runnable {
+        guarded {
+            watch.retrying()
+            capturer?.restart()
+        }
+    }
 
     /** Candidates that came before the offer was taken in; null afterwards. */
     private var early: MutableList<IceCandidate>? = mutableListOf()
@@ -89,21 +94,35 @@ internal class Connection(
         video.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
         val parameters = video.sender.parameters
         parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+        if (!video.sender.setParameters(parameters)) log("libwebrtc refused to keep the resolution")
+        if (!peer.setBitrate(MIN_BITRATE, START_BITRATE, MAX_BITRATE)) log("libwebrtc refused the bitrates")
+        peer.createAnswer(Description(onCreated = { apply(it, video.sender) }), MediaConstraints())
+    }
+
+    /**
+     * Only once the answer is applied: before, the sender has no encodings to set anything on, and
+     * libwebrtc would silently keep its own maximum of 2.5 Mbit/s. [PeerConnection.setBitrate] does not
+     * lift that, it only bounds the estimate of what the network can take.
+     */
+    private fun limit(sender: RtpSender) {
+        val parameters = sender.parameters
+        parameters.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         for (encoding in parameters.encodings) {
             encoding.minBitrateBps = MIN_BITRATE
             encoding.maxBitrateBps = MAX_BITRATE
             encoding.maxFramerate = FPS
         }
-        if (!video.sender.setParameters(parameters)) log("libwebrtc refused the video parameters")
-        if (!peer.setBitrate(MIN_BITRATE, START_BITRATE, MAX_BITRATE)) log("libwebrtc refused the bitrates")
-        peer.createAnswer(Description(onCreated = ::apply), MediaConstraints())
+        if (parameters.encodings.isEmpty() || !sender.setParameters(parameters)) {
+            log("libwebrtc did not take the video's bitrate and frame rate")
+        }
     }
 
-    private fun apply(answer: SessionDescription) {
+    // The sender is handed on because asking for the transceivers again disposes it.
+    private fun apply(answer: SessionDescription, sender: RtpSender) {
         if (!SignalMessages.sendsH264(answer.description)) return onEnd(this, "This browser cannot show the phone's H.264 video.")
         // First, because applying it starts the search for candidates, which must come later.
         send(SignalMessages.answer(answer.description))
-        peer.setLocalDescription(Description(), answer)
+        peer.setLocalDescription(Description(onSet = { limit(sender) }), answer)
     }
 
     private fun stateChanged(state: PeerConnection.PeerConnectionState) {
@@ -120,10 +139,11 @@ internal class Connection(
     private fun everySecond() {
         handler.postDelayed(tick, TICK_MS)
         // Not before the connection is up: the picture of a still desktop comes once, and would be lost.
-        val capturer = capturer ?: FramebufferCapturer(engine.egl.eglBaseContext, source.capturerObserver, ::framesStopped)
+        val capturer = capturer ?: FramebufferCapturer(engine.egl.eglBaseContext, source.capturerObserver, ::presenterFailed)
             .also { capturer = it }
         // The memory appears with the first start of the VM.
         if (!capturer.started) vm.framebuffer.value?.let(capturer::start)
+        if (watch.isStill(capturer.posted)) capturer.repeat()
         peer.getStats { report ->
             val video = report.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
             if (video != null) onThread { read(video.members, video.timestampUs) }
@@ -133,15 +153,19 @@ internal class Connection(
     private fun read(members: Map<String, Any?>, timestampUs: Double) {
         if (peer.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return
         showStats(meter.update(members, timestampUs))
-        // libwebrtc drops frames until it knows the bitrate, and a still desktop makes no second one.
-        if ((members["framesEncoded"] as? Number)?.toLong() == 0L) capturer?.restart()
+        (members["framesEncoded"] as? Number)?.let { watch.encoded(it.toLong()) }
     }
 
-    private fun framesStopped(problem: String) {
-        // Once: a surface that never works would fill the log.
+    /** On the presenter's thread. */
+    private fun presenterFailed(problem: String) = onThread {
+        // Once: a surface that works only now and then would fill the log.
         if (!stoppedBefore) log("The picture stopped: $problem")
         stoppedBefore = true
-        handler.postDelayed({ if (!closed) guarded { capturer?.restart() } }, TICK_MS)
+        when (watch.failed()) {
+            PictureWatch.Failure.RETRY -> handler.postDelayed(retry, TICK_MS)
+            PictureWatch.Failure.ALREADY_DUE -> Unit
+            PictureWatch.Failure.GIVE_UP -> onEnd(this, "The phone cannot read Linux's screen.")
+        }
     }
 
     private fun offered(offered: DataChannel) {
@@ -191,6 +215,7 @@ internal class Connection(
         if (closed) return
         closed = true
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(retry)
         engine.encoders.onFailure = {}
         // Each on its own, so that one that fails does not keep the others alive.
         step { capturer?.close() }

@@ -33,6 +33,9 @@ class Peer(
     /** Null while no browser is connected. */
     val stats: StateFlow<StreamStats?> = mutableStats
 
+    /** Whether this socket's lost messages were logged. Only used in the calls from the server. */
+    private var overflowed = false
+
     // The rest is only used on the thread.
     private var send: (String) -> Unit = {}
     private var complained = false
@@ -40,6 +43,7 @@ class Peer(
     private var connection: Connection? = null
 
     override fun onOpen(send: (String) -> Unit) {
+        overflowed = false
         handler.post {
             this.send = send
             complained = false
@@ -49,7 +53,11 @@ class Peer(
     override fun onMessage(text: String) {
         // Two bytes per character.
         val size = 2 * text.length
-        if (!backlog.add(size)) return
+        if (!backlog.add(size)) {
+            if (!overflowed) log("Ignored signalling messages: the browser sends too many at once")
+            overflowed = true
+            return
+        }
         handler.post {
             backlog.remove(size)
             if (!closed.get()) handle(text)
