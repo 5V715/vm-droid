@@ -55,15 +55,15 @@ class ClipboardSyncTest {
         connected = false
         sync.fromBrowser("später")
         connected = true
-        sync.linuxConnected()
-        sync.linuxConnected()
+        sync.linuxConnected(usable = true)
+        sync.linuxConnected(usable = true)
         assertEquals(listOf("später"), linux)
     }
 
     @Test
     fun `after Linux reconnects the same text goes again`() {
         sync.fromBrowser("a")
-        sync.linuxConnected()
+        sync.linuxConnected(usable = true)
         sync.fromBrowser("a")
         assertEquals(listOf("a", "a"), linux)
     }
@@ -75,7 +75,7 @@ class ClipboardSyncTest {
         sync.fromBrowser("for Linux")
         sync.forget()
         connected = true
-        sync.linuxConnected()
+        sync.linuxConnected(usable = true)
         open()
         assertEquals(emptyList<String>(), linux + browser)
     }
@@ -88,20 +88,53 @@ class ClipboardSyncTest {
         sync.fromBrowser("password")
         sync.fromLinux("late")
         connected = true
-        sync.linuxConnected()
+        sync.linuxConnected(usable = true)
         sync.start()
-        sync.linuxConnected()
+        sync.linuxConnected(usable = true)
         open()
         assertEquals(emptyList<String>(), linux + browser)
         sync.fromBrowser("of the next run")
         assertEquals(listOf("of the next run"), linux)
     }
 
+    /** A first boot whose guest draws in software is shut down and followed by another one. */
+    @Test
+    fun `a rejected guest gets nothing and the text waits for the next one`() {
+        connected = false
+        sync.fromBrowser("waiting")
+        connected = true
+        sync.linuxConnected(usable = false)
+        sync.fromLinux("of the rejected guest") // must not replace what waits
+        assertEquals(emptyList<String>(), linux)
+        sync.linuxConnected(usable = true)
+        assertEquals(listOf("waiting"), linux)
+    }
+
+    @Test
+    fun `a text that arrives while a rejected guest is connected waits too`() {
+        open()
+        sync.linuxConnected(usable = false)
+        sync.fromBrowser("meanwhile")
+        sync.fromLinux("of the rejected guest")
+        assertEquals(emptyList<String>(), linux + browser)
+        sync.linuxConnected(usable = true)
+        assertEquals(listOf("meanwhile"), linux)
+    }
+
+    @Test
+    fun `the next run does not start as rejected`() {
+        sync.linuxConnected(usable = false)
+        sync.forget()
+        sync.start()
+        sync.fromBrowser("a")
+        assertEquals(listOf("a"), linux)
+    }
+
     @Test
     fun `nothing is taken before the first start`() {
         val idle = ClipboardSync { linux.add(it) }
         idle.fromBrowser("early")
-        idle.linuxConnected()
+        idle.linuxConnected(usable = true)
         assertEquals(emptyList<String>(), linux)
     }
 }

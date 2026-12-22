@@ -254,7 +254,9 @@ test("Cmd+V on a Mac is Ctrl+V in Linux, with and without the clipboard API", as
     if (permission === null) pasted("mac");
     await settle();
     expect(take()).toEqual(
-      ["MetaLeft+", "clip:mac", "ControlLeft+", "MetaLeft-", "KeyV+", "KeyV-", "ControlLeft-", "MetaLeft+"],
+      ["MetaLeft+", "clip:mac", "ControlLeft+", "MetaLeft-", "KeyV+", "KeyV-", "ControlLeft-", "MetaLeft+",
+        // So that letting go of Command is no tap of Super.
+        "ControlLeft+", "ControlLeft-"],
     );
     up("MetaLeft", "Meta");
     expect(take()).toEqual(["MetaLeft-"]);
@@ -423,4 +425,63 @@ test("Linux's waiting text is written while the desktop is not shown, unless the
   computer.active = false;
   await clipboard.sync();
   expect(written).toEqual(["from Linux"]);
+});
+
+test("a computer clipboard that was never sent is not taken for a newer one for ever", async () => {
+  for (const held of ["é".repeat(CLIPBOARD_LIMIT / 2 + 1), "", "a".repeat(CLIPBOARD_LIMIT + 1)]) {
+    const { clipboard, computer, written, take } = await page();
+    computer.text = held;
+    await clipboard.sync();
+    computer.focused = false;
+    clipboard.receive(fromLinux("from Linux"));
+    await settle();
+    computer.focused = true;
+    await clipboard.sync();
+    expect([written, computer.text, take()]).toEqual([["from Linux"], "from Linux", []]);
+  }
+});
+
+test("a different text that is too long is newer", async () => {
+  const { clipboard, computer, written } = await page();
+  computer.text = "a".repeat(CLIPBOARD_LIMIT + 1);
+  await clipboard.sync();
+  computer.focused = false;
+  clipboard.receive(fromLinux("from Linux"));
+  await settle();
+  computer.text = "a".repeat(CLIPBOARD_LIMIT) + "b";
+  computer.focused = true;
+  await clipboard.sync();
+  expect(written).toEqual([]);
+});
+
+test("a menu paste soon after a paste that was in time presses V", async () => {
+  for (const second of [false, true]) {
+    const { down, up, pasted, take } = await page({ permission: null });
+    down("ControlLeft", "Control", { ctrlKey: true });
+    down("KeyV", "v", { ctrlKey: true });
+    // Or a second press before the first one's paste event.
+    if (second) down("KeyV", "v", { ctrlKey: true });
+    pasted("fresh");
+    up("KeyV", "v");
+    up("ControlLeft", "Control");
+    await vi.advanceTimersByTimeAsync(300);
+    take();
+    pasted("menu");
+    expect(take()).toEqual(["clip:menu", "ControlLeft+", "KeyV+", "KeyV-", "ControlLeft-"]);
+  }
+});
+
+test("a refused Cmd+V is no tap of Super in Linux", async () => {
+  const huge = "a".repeat(CLIPBOARD_LIMIT + 1);
+  for (const permission of ["granted", null]) {
+    const { computer, down, up, pasted, take } = await page({ mac: true, permission });
+    computer.text = huge;
+    down("MetaLeft", "Meta", { metaKey: true });
+    down("KeyV", "v", { metaKey: true });
+    if (permission === null) pasted(huge);
+    await settle();
+    up("MetaLeft", "Meta");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(take()).toEqual(["MetaLeft+", "ControlLeft+", "ControlLeft-", "MetaLeft-"]);
+  }
 });

@@ -83,6 +83,18 @@ function decode(bytes: Uint8Array): string | null {
 const same = (text: string, other: string | null) =>
   other !== null && text.replace(/\r\n/g, "\n") === other.replace(/\r\n/g, "\n");
 
+/**
+ * What tells a text on the computer from another: the text, or for one too large to keep its length and
+ * a digest (FNV-1a).
+ */
+function mark(text: string): string {
+  const plain = text.replace(/\r\n/g, "\n");
+  if (plain.length <= CLIPBOARD_LIMIT) return plain;
+  let digest = 0x811c9dc5;
+  for (let at = 0; at < plain.length; at++) digest = Math.imul(digest ^ plain.charCodeAt(at), 0x01000193);
+  return `\0${plain.length}:${digest >>> 0}`;
+}
+
 export interface ClipboardEnvironment {
   send(frame: Uint8Array): boolean;
   /** navigator.clipboard, or less of it. */
@@ -107,13 +119,15 @@ export class PageClipboard {
   private readonly guest = new GuestText();
   /** What this computer's clipboard holds, as far as the page knows. */
   private known: string | null = null;
+  /** The mark of what was last seen there, sent or not. */
+  private seen: string | null = null;
   private latest: string | null = null;
   /** Linux's text that waits for the focus. */
   private unwritten: string | null = null;
   private writing = Promise.resolve();
   private reading: Promise<boolean> | null = null;
   private received = 0;
-  /** The last text that was too long, so that it is told once and not at every key. */
+  /** The mark of the last text that was too long, so that it is told once and not at every key. */
   private refused: string | null = null;
 
   constructor(private readonly environment: ClipboardEnvironment) {
@@ -141,6 +155,7 @@ export class PageClipboard {
 
   /** A paste event's text. True if it is too long to send. */
   pasted(text: string): boolean {
+    this.seen = mark(text);
     // The caller tells, for this paste.
     return this.offer(text, false);
   }
@@ -167,7 +182,7 @@ export class PageClipboard {
     if (text === null || !this.environment.api?.writeText) return;
     try {
       await this.environment.api.writeText(text);
-      this.known = text;
+      this.wrote(text);
     } catch {
       // The button is still there.
     }
@@ -181,7 +196,7 @@ export class PageClipboard {
   /** Logged out, or the VM ended: the next one knows nothing of these. */
   forget() {
     this.guest.reset();
-    this.known = this.latest = this.unwritten = this.refused = null;
+    this.known = this.seen = this.latest = this.unwritten = this.refused = null;
     this.environment.linuxText(null);
   }
 
@@ -203,25 +218,33 @@ export class PageClipboard {
       await this.write();
       return false;
     }
-    // An image, say, reads as no text and is newer all the same.
-    const changed = text ? !same(text, this.known) : this.known !== null;
-    if (changed) {
-      this.unwritten = null;
-      return this.offer(text);
+    // Against what was last seen, not what was sent: not all of it can be. An image, say, reads as no
+    // text and is newer all the same.
+    const now = mark(text);
+    const newer = this.seen === null ? text !== "" : now !== this.seen;
+    this.seen = now;
+    if (newer) this.unwritten = null;
+    else if (this.unwritten !== null) {
+      // Not offered after this: the computer's clipboard now holds Linux's text.
+      await this.write();
+      return false;
     }
-    // Not offered after this: the computer's clipboard now holds Linux's text.
-    await this.write();
-    return false;
+    return this.offer(text);
+  }
+
+  private wrote(text: string) {
+    this.known = text;
+    this.seen = mark(text);
   }
 
   /** Sends [text] unless the computer's clipboard is known to hold it already. True if it is too long. */
   private offer(text: string, tell = true): boolean {
     if (!text) return false;
-    if (text === this.refused) return true;
+    if (this.refused !== null && mark(text) === this.refused) return true;
     if (same(text, this.known)) return false;
     const messages = clipboardMessages(text);
     if (!messages) {
-      this.refused = text;
+      this.refused = mark(text);
       if (tell) this.environment.tooLong();
       return true;
     }
@@ -237,7 +260,7 @@ export class PageClipboard {
       this.unwritten = null;
       try {
         await this.environment.api!.writeText!(text);
-        this.known = text;
+        this.wrote(text);
         this.environment.linuxText(null);
       } catch {
         if (this.environment.focused()) this.environment.linuxText(text);
@@ -284,14 +307,15 @@ export function pasteKeys(keys: ReturnType<typeof keyboard>, clipboard: PageClip
   const isV = (event: Shortcut) =>
     event.key.toLowerCase() === "v" || (event.code === "KeyV" && !/^[a-z]$/i.test(event.key));
 
-  const sendUnsent = () => {
+  /** [pasted] is whether this press's paste event is what sends it, so that none is still to come. */
+  const sendUnsent = (pasted = false) => {
     if (!unsent) return;
     const { code, timer } = unsent;
     unsent = null;
     clearTimeout(timer);
     keys.paste(code);
     forgetLate();
-    late = setTimeout(forgetLate, LATE_MS);
+    if (!pasted) late = setTimeout(forgetLate, LATE_MS);
   };
 
   const pasting = {
@@ -311,7 +335,10 @@ export function pasteKeys(keys: ReturnType<typeof keyboard>, clipboard: PageClip
           clearTimeout(timer);
           waiting = null;
           // Linux would paste something older than what was meant.
-          if (tooLong) clipboard.tellTooLong();
+          if (tooLong) {
+            keys.withhold();
+            clipboard.tellTooLong();
+          }
           // Command is not Linux's paste key.
           else if (command) keys.paste(linuxCode(event.code));
           else keys.down(event);
@@ -323,11 +350,12 @@ export function pasteKeys(keys: ReturnType<typeof keyboard>, clipboard: PageClip
         return true;
       }
       // Without the API, only the browser's own paste hands out the text. Such a browser cannot tell
-      // whether that is newer than what was copied inside Linux, so a text not sent before replaces it.
+      // whether that is newer than what was copied inside Linux, so it replaces that whenever it differs
+      // from the text the page last sent to Linux or copied to this computer.
       if (paste && !clipboard.direct && (mac ? event.metaKey : event.ctrlKey)) {
         sendUnsent();
         // In case no paste event comes, the key still arrives.
-        unsent = { code: linuxCode(event.code), timer: setTimeout(sendUnsent, READ_MS) };
+        unsent = { code: linuxCode(event.code), timer: setTimeout(() => sendUnsent(), READ_MS) };
         return false;
       }
       keys.down(event);
@@ -344,9 +372,12 @@ export function pasteKeys(keys: ReturnType<typeof keyboard>, clipboard: PageClip
       const tooLong = clipboard.pasted(text);
       if (tooLong) clipboard.tellTooLong();
       if (unsent) {
-        if (!tooLong) return sendUnsent();
+        // An earlier press may have left its marker.
+        forgetLate();
+        if (!tooLong) return sendUnsent(true);
         clearTimeout(unsent.timer);
         unsent = null;
+        keys.withhold();
       } else if (late !== undefined) {
         // This press has had its key.
         forgetLate();

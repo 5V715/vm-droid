@@ -13,6 +13,9 @@ class ClipboardSync(
 ) {
     /** Only while the VM runs: what comes before or after is refused, not kept for another run. */
     private var active = false
+
+    /** False from a guest that is about to be shut down until the next one. */
+    private var usable = true
     private var last: String? = null
 
     /** Sends a text to the browser, without waiting. Null while there is none. */
@@ -29,6 +32,7 @@ class ClipboardSync(
     fun start() {
         forget()
         active = true
+        usable = true
     }
 
     @Synchronized
@@ -50,21 +54,25 @@ class ClipboardSync(
         forBrowser = null
         forLinux = null
         if (text == last) return
-        if (toLinux(text)) last = text else forLinux = text
+        if (usable && toLinux(text)) last = text else forLinux = text
     }
 
     @Synchronized
     fun fromLinux(text: String) {
-        if (!takes(text) || text == last) return
+        if (!usable || !takes(text) || text == last) return
         last = text
         forLinux = null
         val send = browser
         if (send != null) send(text) else forBrowser = text
     }
 
-    /** Linux forgot what it had, for example after a restart, so the same text goes again. */
+    /**
+     * Linux forgot what it had, for example after a restart, so the same text goes again. A guest that
+     * is not [usable], because another boot replaces it, gets nothing and is not listened to.
+     */
     @Synchronized
-    fun linuxConnected() {
+    fun linuxConnected(usable: Boolean) {
+        this.usable = usable
         last = null
         forLinux?.let(::fromBrowser)
     }

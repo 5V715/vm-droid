@@ -31,11 +31,19 @@ export function keyboard(input: Input, mac: boolean) {
     input.keyDown(code);
     input.keyUp(code);
   };
+  const controlHeld = () => input.holds(CONTROL_LEFT) || input.holds(CONTROL_RIGHT);
+  /** While Command is down, so that Linux does not take letting go of it for a tap of Super. */
+  const noTap = () => {
+    if (META.some((meta) => input.holds(meta)) && !controlHeld()) press(CONTROL_LEFT);
+  };
 
   return {
+    /** A paste's key is held back, though Command, if that was used, has reached Linux. */
+    withhold: noTap,
+
     /** Ctrl+V in Linux, with [code] as the key that is V, whatever else is or is not held. */
     paste(code = KEY_V) {
-      const control = !input.holds(CONTROL_LEFT) && !input.holds(CONTROL_RIGHT);
+      const control = !controlHeld();
       const command = META.filter((meta) => input.holds(meta));
       // Before Command goes, so that Linux does not take that for a tap of Super.
       if (control) input.keyDown(CONTROL_LEFT);
@@ -45,6 +53,7 @@ export function keyboard(input: Input, mac: boolean) {
       if (control) input.keyUp(CONTROL_LEFT);
       // Still held by the hand.
       for (const meta of command) input.keyDown(meta);
+      noTap();
     },
 
     down(event: KeyPress) {

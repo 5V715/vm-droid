@@ -184,7 +184,7 @@ class VmController(
                     if (guest.hasOlderImage) {
                         log("This Linux image is older than the installed system. Import the newer image again.")
                     }
-                    clipboard.linuxConnected()
+                    clipboard.linuxConnected(usable = !rejected())
                 }
                 mutableState.update {
                     val active = it is VmState.Booting || it is VmState.Running
