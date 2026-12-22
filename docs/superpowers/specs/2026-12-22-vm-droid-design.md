@@ -194,10 +194,17 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   capped (default 1920x1200, setting up to 3840x2160). The app sends glass-vm's STOP and START with
   the new size, at most twice a second while the window is being resized. The video element letterboxes
   meanwhile.
-- **Sound:** the agent's 48 kHz stereo PCM (vsock 7001) goes out as a WebRTC Opus track. libwebrtc's
-  Android audio module expects a microphone, so feeding PCM into it is the main technical risk of the
-  stream. The builder spikes it first; the fallback is Opus frames from `MediaCodec` over a data
-  channel, decoded with WebCodecs in the page.
+- **Sound:** the agent's 48 kHz stereo PCM (vsock 7001) goes out as a WebRTC Opus track at 96 kbit/s.
+  Outcome of the spike: in `io.github.webrtc-sdk:android:150.7871.10`,
+  `JavaAudioDeviceModule.setAudioRecordEnabled(false)` keeps libwebrtc from ever making an
+  `AudioRecord`. Its recording thread then only calls the `AudioBufferCallback`, which fills in the
+  guest's PCM and sets the pace. So the app needs no `RECORD_AUDIO`, and the microphone stays closed.
+  The fallback (Opus from `MediaCodec` over a data channel, decoded with WebCodecs) was not needed; the
+  track also brings the browser's own jitter buffer and works without WebCodecs. The phone keeps no
+  sound in reserve. After 200 ms of silence it pauses the track's encoding. libwebrtc's filters for
+  voices are off. Browsers get stereo only if the offer says `stereo=1`, so the page adds it. Picture and
+  sound are separate streams, because a browser holds the picture back to match the sound of the same
+  stream. The page plays the sound in its own audio element, which may need a first click.
 - **ICE:** host candidates only in milestone 1 (same network). No STUN or TURN servers are contacted.
 - **Reconnect:** the page reconnects by itself while its session is valid. The VM and its programs
   are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
@@ -263,6 +270,6 @@ The app's statistics line and the Log give the real numbers.
 
 - The HTTPS/WebSocket server library (must do TLS on Android; Ktor is preferred if an engine fits).
 - How the initramfs step is built (initramfs-tools hook, a small C or shell helper for vsock).
-- The audio path chosen after the spike.
+- The audio path chosen after the spike (done: a WebRTC track, see Stream).
 - The order of work inside milestone 1, as long as the first deliverable is: encrypted boot with
   fingerprint, login with code, picture and input. Sound and clipboard may follow as a second step.

@@ -86,3 +86,12 @@ browser on the same Wi-Fi.
 - [ ] Opening the page in a second window stops the first with "Opened in another window"; "Try again" there takes it back.
 - [ ] Switching the browser's Wi-Fi off and on, or roaming, brings the desktop back without asking for a code.
 - [ ] On a touch device the toolbar's handle is easy to hit; with a mouse, clicks just beside and below the handle reach Linux.
+- [ ] Sound plays: a video in Chromium is heard in the browser, in stereo (left and right are not swapped or mixed), without crackling.
+- [ ] Picture and sound of that video stay together within about 100 ms, also after ten minutes.
+- [ ] While sound plays, the phone shows no microphone indicator, its privacy dashboard lists no microphone use by VM Droid, and
+      nothing comes out of the phone's own speaker.
+- [ ] After a minute of silence the next sound is heard at once and with its beginning. While silent, `chrome://webrtc-internals` shows no
+      audio packets arriving.
+- [ ] Mute in the toolbar silences the browser, again brings the sound back, and it stays muted across a reconnect.
+- [ ] After opening the page while still logged in, the toolbar says "Sound is off — click to turn it on" where the browser wants a click; any
+      click or key on the desktop starts the sound. Try Chrome, Firefox and Safari.
