@@ -1,0 +1,58 @@
+package dev.silas.vmdroid.web
+
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.SocketException
+
+/**
+ * The addresses to show for reaching the server. The server listens on all of them, so a change of
+ * network only changes this list; ask again to follow it.
+ */
+object Addresses {
+    /** What [usable] needs of a [NetworkInterface], which tests cannot make. */
+    class Interface(val name: String, val isUp: Boolean, val isLoopback: Boolean, val addresses: List<InetAddress>)
+
+    /**
+     * Hosts as they go into a URL, of the interfaces that are up and not loopback: IPv4 addresses
+     * of private networks and CGNAT first, then other IPv4, then IPv6 in brackets. Link-local IPv6
+     * is left out, as a URL cannot say which interface it belongs to.
+     */
+    @JvmName("usableInterfaces")
+    fun usable(interfaces: List<NetworkInterface>): List<String> = usable(interfaces.mapNotNull(::read))
+
+    fun usable(interfaces: List<Interface>): List<String> = interfaces
+        .filter { it.isUp && !it.isLoopback }
+        .flatMap { it.addresses }
+        .filterNot { it.isLoopbackAddress || it.isAnyLocalAddress || it.isMulticastAddress }
+        .filterNot { it is Inet6Address && (it.isLinkLocalAddress || it.isSiteLocalAddress) }
+        // Stable: within a group the interfaces' order stays.
+        .sortedBy(::group)
+        .map(::host)
+        .distinct()
+
+    /** Null for an interface that went away while being read. */
+    private fun read(source: NetworkInterface): Interface? = try {
+        Interface(source.name, source.isUp, source.isLoopback, source.inetAddresses.toList())
+    } catch (e: SocketException) {
+        null
+    }
+
+    private fun group(address: InetAddress) = when {
+        address !is Inet4Address -> 2
+        address.isSiteLocalAddress || isCgnat(address) -> 0
+        else -> 1
+    }
+
+    /** 100.64.0.0/10. */
+    private fun isCgnat(address: Inet4Address): Boolean {
+        val bytes = address.address
+        return bytes[0] == 100.toByte() && bytes[1].toInt() and 0xC0 == 0x40
+    }
+
+    private fun host(address: InetAddress): String {
+        val text = address.hostAddress!!
+        return if (address is Inet6Address) "[${text.substringBefore('%')}]" else text
+    }
+}

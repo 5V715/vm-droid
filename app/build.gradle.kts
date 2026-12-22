@@ -50,6 +50,25 @@ android {
     buildFeatures {
         compose = true
     }
+    packaging {
+        resources {
+            // Every Netty jar, and BouncyCastle, bring their own copy of these.
+            excludes += "META-INF/INDEX.LIST"
+            excludes += "META-INF/io.netty.versions.properties"
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+            excludes += "META-INF/LICENSE.md"
+            excludes += "META-INF/NOTICE.md"
+        }
+    }
+}
+
+// NIO only: Netty's native transports would add .so files to the APK, and none of them is needed.
+configurations.all {
+    exclude(group = "io.netty", module = "netty-transport-native-epoll")
+    exclude(group = "io.netty", module = "netty-transport-native-kqueue")
+    exclude(group = "io.netty", module = "netty-transport-native-io_uring")
+    // Coloured console logs for Ktor, with native libraries for desktop systems as resources.
+    exclude(group = "org.fusesource.jansi", module = "jansi")
 }
 
 dependencies {
@@ -63,5 +82,16 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("io.ktor:ktor-server-core:3.2.3")
+    implementation("io.ktor:ktor-server-netty:3.2.3")
+    implementation("io.ktor:ktor-server-websockets:3.2.3")
+    // Ktor asks for an older Netty, without the fixes for its HTTP and TLS handling made since.
+    implementation(platform("io.netty:netty-bom:4.2.22.Final"))
+    // The Java halves of the excluded native transports: Ktor asks them whether they are available.
+    implementation("io.netty:netty-transport-classes-epoll")
+    implementation("io.netty:netty-transport-classes-kqueue")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("io.ktor:ktor-server-test-host:3.2.3")
+    testImplementation("io.ktor:ktor-client-websockets:3.2.3")
 }
