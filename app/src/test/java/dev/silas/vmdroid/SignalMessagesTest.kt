@@ -1,0 +1,79 @@
+package dev.silas.vmdroid
+
+import dev.silas.vmdroid.stream.Signal
+import dev.silas.vmdroid.stream.SignalMessages
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SignalMessagesTest {
+    private fun parse(text: String) = SignalMessages.parse(text)
+
+    @Test
+    fun parsesOfferAnswerCandidate() {
+        assertEquals(Signal.Offer("v=0\r\n"), parse("""{"type":"offer","sdp":"v=0\r\n"}"""))
+        assertEquals(Signal.Answer("v=0\r\n"), parse("""{"type":"answer","sdp":"v=0\r\n"}"""))
+        assertEquals(
+            Signal.Candidate("candidate:1 1 udp 1 abc.local 9 typ host", "0", 2),
+            parse("""{"type":"candidate","candidate":"candidate:1 1 udp 1 abc.local 9 typ host","sdpMid":"0","sdpMLineIndex":2}"""),
+        )
+        // How some browsers say that there are no more.
+        assertEquals(Signal.Candidate("", "0", 0), parse("""{"type":"candidate","candidate":"","sdpMid":"0","sdpMLineIndex":0}"""))
+    }
+
+    @Test
+    fun ignoresMalformedSignals() {
+        val bad = listOf(
+            "", "{", "null", "[]", "7", "\"offer\"", "{}", "[".repeat(60_000),
+            """{"type":"offer"}""",
+            """{"type":"offer","sdp":""}""",
+            """{"type":"offer","sdp":7}""",
+            """{"type":"offer","sdp":null}""",
+            """{"type":["offer"],"sdp":"v=0"}""",
+            """{"type":"unknown","sdp":"v=0"}""",
+            """{"type":"error","message":"no"}""",
+            """{"type":"candidate","candidate":"c","sdpMid":"0"}""",
+            """{"type":"candidate","candidate":"c","sdpMLineIndex":0}""",
+            """{"type":"candidate","candidate":"c","sdpMid":null,"sdpMLineIndex":0}""",
+            """{"type":"candidate","candidate":"c","sdpMid":"0","sdpMLineIndex":-1}""",
+            """{"type":"candidate","candidate":"c","sdpMid":"0","sdpMLineIndex":99999999999}""",
+            """{"type":"candidate","candidate":"c","sdpMid":"0","sdpMLineIndex":"0"}""",
+            """{"type":"candidate","sdpMid":"0","sdpMLineIndex":0}""",
+            "a".repeat(1_000_000),
+            """{"type":"offer","sdp":"${"a".repeat(1_000_000)}"}""",
+        )
+        for (text in bad) assertNull(text.take(80), parse(text))
+    }
+
+    @Test
+    fun writesWhatThePageReads() {
+        val answer = JSONObject(SignalMessages.answer("v=0\r\na=\"x\"\r\n"))
+        assertEquals("answer", answer.getString("type"))
+        assertEquals("v=0\r\na=\"x\"\r\n", answer.getString("sdp"))
+        val candidate = JSONObject(SignalMessages.candidate("candidate:1", "0", 1))
+        assertEquals(setOf("type", "candidate", "sdpMid", "sdpMLineIndex"), candidate.keys().asSequence().toSet())
+        assertEquals(Signal.Candidate("candidate:1", "0", 1), parse(candidate.toString()))
+        val error = JSONObject(SignalMessages.error("No."))
+        assertEquals("error", error.getString("type"))
+        assertEquals("No.", error.getString("message"))
+    }
+
+    @Test
+    fun recognisesAnAnswerThatSendsH264() {
+        val audio = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=inactive\r\na=rtpmap:111 opus/48000/2\r\n"
+        val video = "m=video 9 UDP/TLS/RTP/SAVPF 102\r\na=sendonly\r\na=rtpmap:102 H264/90000\r\n"
+        fun sends(sdp: String) = SignalMessages.sendsH264("v=0\r\n$sdp")
+        assertTrue(sends(audio + video))
+        assertTrue(sends(video + audio))
+        assertFalse(sends(""))
+        assertFalse(sends(audio))
+        assertFalse(sends(video.replace("m=video 9", "m=video 0")))
+        assertFalse(sends(video.replace("H264", "VP8")))
+        assertFalse(sends(video.replace("sendonly", "inactive")))
+        // Not what another section says.
+        assertFalse(sends(video.replace("sendonly", "inactive") + audio.replace("inactive", "sendonly")))
+    }
+}
