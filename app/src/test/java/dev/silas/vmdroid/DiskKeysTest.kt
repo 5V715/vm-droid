@@ -2,12 +2,19 @@ package dev.silas.vmdroid
 
 import dev.silas.vmdroid.keys.DiskKeys
 import dev.silas.vmdroid.keys.KeyGone
+import dev.silas.vmdroid.keys.KeyStoreFailed
 import dev.silas.vmdroid.keys.KeyWrapper
 import dev.silas.vmdroid.keys.NotConfirmed
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -16,21 +23,43 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Stands in for the Keystore: flips every bit, or fails the way it is told to. */
+/** Stands in for the Keystore: XOR with a mask that every [create] changes, or fails the way it is told to. */
 private class FakeWrapper : KeyWrapper {
     var failure: Exception? = null
     var lastPlain: ByteArray? = null
+    var creations = 0
+    var createdOn: Thread? = null
+
+    /** When set, every prompt stays open until it receives from this. */
+    var answers: Channel<Unit>? = null
+    var prompts = 0
     override val canCreate = true
-    override fun create() = Unit
+
+    override fun create() {
+        createdOn = Thread.currentThread()
+        creations++
+    }
+
     override suspend fun wrap(plain: ByteArray): ByteArray {
+        prompt()
+        check(creations > 0) { "No wrapper key" }
         lastPlain = plain
-        return flip(plain)
+        return byteArrayOf(creations.toByte()) + mask(plain)
     }
-    override suspend fun unwrap(wrapped: ByteArray) = flip(wrapped)
-    private fun flip(data: ByteArray): ByteArray {
+
+    override suspend fun unwrap(wrapped: ByteArray): ByteArray {
+        prompt()
+        if (wrapped[0] != creations.toByte()) throw KeyGone()
+        return mask(wrapped.copyOfRange(1, wrapped.size))
+    }
+
+    private suspend fun prompt() {
+        prompts++
+        answers?.receive()
         failure?.let { throw it }
-        return ByteArray(data.size) { (data[it].toInt() xor 0xff).toByte() }
     }
+
+    private fun mask(data: ByteArray) = ByteArray(data.size) { (data[it].toInt() xor creations).toByte() }
 }
 
 class DiskKeysTest {
@@ -83,6 +112,69 @@ class DiskKeysTest {
         assertFalse(keys.hasKey)
         assertThrows(IllegalStateException::class.java) { keys.commit() }
         assertEquals(emptyList<String>(), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun everyNewKeyGetsANewWrapperKey() {
+        committed()
+        runBlocking { keys.createNew() }
+        assertEquals(2, wrapper.creations)
+        // The old wrapped key went with the old wrapper key.
+        assertThrows(KeyGone::class.java) { open() }
+    }
+
+    @Test
+    fun newKeyIsMadeOffTheCallersThread() {
+        runBlocking { keys.createNew() }
+        assertNotSame(Thread.currentThread(), wrapper.createdOn)
+    }
+
+    @Test
+    fun concurrentCreationsAreSerialized() = runBlocking {
+        val answers = Channel<Unit>().also { wrapper.answers = it }
+        // Unconfined: each call runs right here until it has to wait.
+        val keys = DiskKeys(wrapper, file, dispatcher = Dispatchers.Unconfined)
+        withTimeout(5_000) {
+            val first = async(start = CoroutineStart.UNDISPATCHED) { keys.createNew() }
+            val second = async(start = CoroutineStart.UNDISPATCHED) { keys.createNew() }
+            // The wrapper key must not be replaced under the first prompt.
+            assertEquals(1, wrapper.creations)
+            assertEquals(1, wrapper.prompts)
+            answers.send(Unit)
+            first.await()
+            answers.send(Unit)
+            val key = second.await()
+            keys.commit()
+            wrapper.answers = null
+            assertArrayEquals(key, keys.open())
+        }
+    }
+
+    @Test
+    fun openWaitsForARunningCreation() = runBlocking {
+        val keys = DiskKeys(wrapper, file, dispatcher = Dispatchers.Unconfined)
+        keys.createNew()
+        keys.commit()
+        val answers = Channel<Unit>().also { wrapper.answers = it }
+        wrapper.prompts = 0
+        withTimeout(5_000) {
+            val first = async(start = CoroutineStart.UNDISPATCHED) { keys.open() }
+            val second = async(start = CoroutineStart.UNDISPATCHED) { keys.createNew() }
+            assertEquals(1, wrapper.prompts)
+            assertEquals(1, wrapper.creations)
+            answers.send(Unit)
+            assertEquals(64, first.await().size)
+            answers.send(Unit)
+            assertEquals(64, second.await().size)
+        }
+    }
+
+    @Test
+    fun keystoreFailureIsPassedOnAndKeepsTheKey() {
+        committed()
+        wrapper.failure = KeyStoreFailed(IllegalStateException())
+        assertThrows(KeyStoreFailed::class.java) { open() }
+        assertTrue(keys.hasKey)
     }
 
     @Test

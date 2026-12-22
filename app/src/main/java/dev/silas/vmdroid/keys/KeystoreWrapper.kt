@@ -2,9 +2,11 @@ package dev.silas.vmdroid.keys
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.security.KeyStoreException
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import androidx.biometric.BiometricManager
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -36,7 +38,7 @@ class KeystoreWrapper(private val context: Context, private val gate: BiometricG
                 // The TEE below.
             }
         }
-        generate(strongBox = false)
+        mapped { generate(strongBox = false) }
     }
 
     private fun generate(strongBox: Boolean) {
@@ -54,38 +56,43 @@ class KeystoreWrapper(private val context: Context, private val gate: BiometricG
 
     override suspend fun wrap(plain: ByteArray): ByteArray {
         val cipher = gate.confirm(cipher(Cipher.ENCRYPT_MODE, null))
-        return try {
-            cipher.iv + cipher.doFinal(plain)
-        } catch (_: IllegalBlockSizeException) {
-            throw NotConfirmed() // The Keystore did not accept the confirmation.
-        }
+        return mapped { cipher.iv + cipher.doFinal(plain) }
     }
 
     override suspend fun unwrap(wrapped: ByteArray): ByteArray {
         if (wrapped.size <= IV_SIZE + TAG_BITS / 8) throw KeyGone()
         val iv = GCMParameterSpec(TAG_BITS, wrapped, 0, IV_SIZE)
         val cipher = gate.confirm(cipher(Cipher.DECRYPT_MODE, iv))
-        return try {
-            cipher.doFinal(wrapped, IV_SIZE, wrapped.size - IV_SIZE)
-        } catch (_: AEADBadTagException) {
-            throw KeyGone() // Damaged, or wrapped by a key that was replaced since.
-        } catch (_: IllegalBlockSizeException) {
-            throw NotConfirmed()
-        }
+        return mapped { cipher.doFinal(wrapped, IV_SIZE, wrapped.size - IV_SIZE) }
     }
 
-    private fun cipher(mode: Int, iv: GCMParameterSpec?): Cipher {
+    private fun cipher(mode: Int, iv: GCMParameterSpec?): Cipher = mapped {
         val key = try {
             keyStore.getKey(ALIAS, null) as? SecretKey
         } catch (_: UnrecoverableKeyException) {
             null
         } ?: throw KeyGone()
-        return try {
-            Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, key, iv) }
-        } catch (_: KeyPermanentlyInvalidatedException) {
-            throw KeyGone()
-        }
+        Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, key, iv) }
     }
+
+    /** Turns what the Keystore throws into the exceptions [KeyWrapper] promises. */
+    private inline fun <T> mapped(use: () -> T): T = try {
+        use()
+    } catch (_: KeyPermanentlyInvalidatedException) {
+        throw KeyGone()
+    } catch (_: AEADBadTagException) {
+        throw KeyGone() // Damaged, or wrapped by a key that was replaced since.
+    } catch (e: IllegalBlockSizeException) {
+        // The Keystore wraps all kinds of failures in this one.
+        throw if (notAuthenticated(e.cause)) NotConfirmed() else KeyStoreFailed(e)
+    } catch (e: GeneralSecurityException) {
+        throw KeyStoreFailed(e)
+    } catch (e: ProviderException) {
+        throw KeyStoreFailed(e)
+    }
+
+    private fun notAuthenticated(cause: Throwable?) = cause is UserNotAuthenticatedException ||
+        cause is KeyStoreException && cause.numericErrorCode == KeyStoreException.ERROR_USER_AUTHENTICATION_REQUIRED
 
     private companion object {
         const val PROVIDER = "AndroidKeyStore"
