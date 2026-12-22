@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "dev.silas.glassvm"
+    namespace = "dev.silas.vmdroid"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.silas.glassvm"
+        applicationId = "dev.silas.vmdroid"
         minSdk = 36
         targetSdk = 36
-        versionCode = 26
-        versionName = "0.5.20"
+        versionCode = 1
+        versionName = "0.1.0"
         ndk {
             abiFilters += "arm64-v8a"
         }

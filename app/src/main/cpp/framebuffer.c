@@ -63,7 +63,7 @@ static void set_reading(volatile struct scfb *fb, uint64_t seq) {
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
 }
 
-JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_map(JNIEnv *env, jclass type, jint fd, jlong size) {
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_map(JNIEnv *env, jclass type, jint fd, jlong size) {
     (void)env, (void)type;
     void *memory = mmap(NULL, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     return memory == MAP_FAILED ? 0 : (jlong)(uintptr_t)memory;
@@ -71,7 +71,7 @@ JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_map(JNI
 
 // crosvm may map ashmem, but not an app's memfd. Where SharedMemory hands out a memfd, this opens
 // the ashmem device that libcutils uses. Returns a descriptor or -errno.
-JNIEXPORT jint JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_openAshmem(JNIEnv *env, jclass type, jlong size) {
+JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_openAshmem(JNIEnv *env, jclass type, jlong size) {
     (void)env, (void)type;
     char path[64] = "/dev/ashmem", id[37] = {0};
     int boot_id = open("/proc/sys/kernel/random/boot_id", O_RDONLY | O_CLOEXEC);
@@ -90,29 +90,29 @@ JNIEXPORT jint JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_openAshm
 }
 
 // Clears the header before a VM starts, so frames of the previous VM are not shown.
-JNIEXPORT void JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_reset(JNIEnv *env, jclass type, jlong base) {
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_reset(JNIEnv *env, jclass type, jlong base) {
     (void)env, (void)type;
     memset((void *)(uintptr_t)base, 0, sizeof(struct scfb));
     sync_cache((void *)(uintptr_t)base, sizeof(struct scfb));
 }
 
-JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_create(JNIEnv *env, jclass type) {
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_create(JNIEnv *env, jclass type) {
     (void)env, (void)type;
     struct presenter *p = calloc(1, sizeof *p);
     return (jlong)(uintptr_t)p;
 }
 
-JNIEXPORT void JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_stop(JNIEnv *env, jclass type, jlong presenter) {
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_stop(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
     atomic_store(&((struct presenter *)(uintptr_t)presenter)->stop, 1);
 }
 
-JNIEXPORT void JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_destroy(JNIEnv *env, jclass type, jlong presenter) {
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_destroy(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
     free((void *)(uintptr_t)presenter);
 }
 
-JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_frames(JNIEnv *env, jclass type, jlong presenter) {
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_frames(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
     return atomic_load(&((struct presenter *)(uintptr_t)presenter)->frames);
 }
@@ -155,7 +155,7 @@ static void copy(const ANativeWindow_Buffer *target, const uint8_t *source, cons
 }
 
 // Shows frames until stop(). Returns 0, or a negative number if the surface stopped accepting frames.
-JNIEXPORT jint JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_present(JNIEnv *env, jclass type, jlong presenter,
+JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(JNIEnv *env, jclass type, jlong presenter,
                                                                            jobject surface, jlong base, jlong size) {
     (void)type;
     struct presenter *p = (struct presenter *)(uintptr_t)presenter;
