@@ -3,6 +3,7 @@
 
 The VM's memory is a file here, so the picture is read the way the Android app reads it: raw
 pixels from the region the guest writes. There is no GPU, so this covers software rendering only.
+Linux runs from an encrypted data disk, which is installed first. disk_test.py covers that step.
 
 With "firefox" as argument it checks a web page instead. Firefox then renders like with a GPU, but
 with Mesa's CPU Vulkan driver in place of the phone's.
@@ -36,6 +37,7 @@ MEMORY, REGION, TOP_GAP = 3072 * MIB, 72 * MIB, 4 * MIB
 RAM_BASE = 0x40000000  # QEMU's; crosvm uses 0x80000000
 OFFSET = MEMORY - TOP_GAP - REGION
 RAM_FILE = pathlib.Path("/dev/shm/glassvm-ram")
+DATA = OUT / ("data-firefox.img" if FIREFOX else "data-boot.img")
 
 
 class Screen:
@@ -83,12 +85,14 @@ with open(RAM_FILE, "wb") as file:
 ram = open(RAM_FILE, "r+b")
 screen = Screen(mmap.mmap(ram.fileno(), MEMORY))
 
+fake_phone.new_data_disk(DATA)
+sockets = tempfile.TemporaryDirectory()
 qemu = subprocess.Popen([
     "qemu-system-aarch64", "-M", "virt,memory-backend=ram", "-cpu", "cortex-a72", "-smp", "4",
     "-m", str(MEMORY // MIB), "-object", f"memory-backend-file,id=ram,size={MEMORY},mem-path={RAM_FILE},share=on",
     "-nographic", "-kernel", str(OUT / "vmlinuz"), "-initrd", str(OUT / "initrd.img"),
-    "-drive", f"file={OUT / 'rootfs.img'},if=virtio,format=raw,snapshot=on",
-    "-append", f"root=/dev/vda rw console=ttyAMA0 mem={OFFSET // MIB}M drm_kms_helper.fbdev_emulation=0 glassvm.gpu={GRAPHICS} glassvm.xkb=de "
+    *fake_phone.disk_arguments(OUT / "rootfs.img", DATA, sockets.name + "/disk"),
+    "-append", f"{fake_phone.DISK_BOOT} rw console=ttyAMA0 mem={OFFSET // MIB}M drm_kms_helper.fbdev_emulation=0 glassvm.gpu={GRAPHICS} glassvm.xkb=de "
                f"glassvm.listen=tcp glassvm.fb={RAM_BASE + OFFSET:#x} glassvm.fbsize={REGION:#x}",
     "-netdev", f"user,id=n,hostfwd=tcp:127.0.0.1:{agent.CONTROL_PORT}-:{agent.CONTROL_PORT}"
                f",hostfwd=tcp:127.0.0.1:{agent.AUDIO_PORT}-:{agent.AUDIO_PORT}"
@@ -145,6 +149,7 @@ def share_folder():
 threading.Thread(target=share_folder, daemon=True).start()
 
 try:
+    fake_phone.open_disk(sockets.name + "/disk")
     control, info = connect()
     print("HELLO", info)
     assert FIREFOX or (info["accelerated"] is False and info["renderer"] == "software (selected)")
@@ -381,3 +386,4 @@ finally:
     if qemu.poll() is None:
         qemu.kill()
     RAM_FILE.unlink()
+    DATA.unlink()

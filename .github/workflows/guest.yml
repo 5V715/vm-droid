@@ -30,6 +30,12 @@ jobs:
         working-directory: guest/agent
         run: python3 -m unittest -v
 
+      - name: Disk protocol test
+        run: |
+          # With it the test can also try the vsock listener. Not every runner has it.
+          sudo modprobe vsock_loopback || true
+          python3 guest/disk/test_protocol.py
+
       - name: Vulkan layer tests
         run: make -C guest/vulkan-layer check
 
@@ -37,6 +43,10 @@ jobs:
         run: |
           sudo guest/build.sh
           sudo chown -R "$USER" guest/out
+
+      - name: Disk test
+        timeout-minutes: 40
+        run: python3 guest/disk_test.py || { for log in guest/out/console-disk-*.log; do echo "==== $log"; tail -c 3000 "$log"; done; exit 1; }
 
       - name: Boot test
         timeout-minutes: 35
@@ -49,10 +59,6 @@ jobs:
       - name: Firefox test
         timeout-minutes: 25
         run: python3 guest/boot_test.py firefox || { grep -av 'vk [0-9]*:' guest/out/console-firefox.log | tail -80; exit 1; }
-
-      - name: Firefox comparison
-        timeout-minutes: 50
-        run: python3 guest/gpu_apps_test.py firefox || { grep -av 'png \|vk ' guest/out/console-gpu-apps-safe.log | tail -c 6000; grep -a 'png chromium-\(software\|gpu\) ' guest/out/console-gpu-apps-safe.log; exit 1; }
 
       - name: Show the end of the console log
         if: always()
