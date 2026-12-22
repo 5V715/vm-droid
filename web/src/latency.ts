@@ -26,9 +26,15 @@ export interface Stages {
   fps?: number;
   dropped?: number;
   encode?: number;
-  /** An estimate, rounded: the stages, half the round trip and half the time between two frames. */
+  /** An estimate, rounded: the stages, half the round trip and [HALF_FRAME_MS]. */
   total?: number;
 }
+
+/**
+ * How long a change waits for its frame on average, at the stream's nominal 60 Hz. Not at the current rate:
+ * frames are made when Linux draws, so on a still desktop the next change does not wait for the repeated one.
+ */
+const HALF_FRAME_MS = 1000 / 60 / 2;
 
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined);
 
@@ -80,9 +86,10 @@ export function stages(before: Sample | null, now: Sample, phone: PhoneStats | n
     dropped: thousandfold(ratio(grown("dropped"), elapsed)),
     encode: phone?.encodeMs,
   };
-  const { network, buffer, decode, fps, encode } = result;
-  if (network !== undefined && buffer !== undefined && decode !== undefined && encode !== undefined && fps) {
-    result.total = Math.round(encode + network / 2 + buffer + decode + 1000 / fps / 2);
+  const { network, buffer, decode, encode } = result;
+  // Without time between them, the two samples say nothing.
+  if (elapsed && network !== undefined && buffer !== undefined && decode !== undefined && encode !== undefined) {
+    result.total = Math.round(encode + network / 2 + buffer + decode + HALF_FRAME_MS);
   }
   for (const key of Object.keys(result) as (keyof Stages)[]) if (result[key] === undefined) delete result[key];
   return result;

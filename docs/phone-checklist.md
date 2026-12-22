@@ -112,9 +112,9 @@ browser on the same Wi-Fi.
 - [ ] Nothing of all this appears in the phone's own clipboard, and what is copied on the phone does not reach Linux.
 - [ ] A text of over 1 MB is not sent: the toolbar opens and says so, and Ctrl+V pastes nothing. In Chrome, copy in Linux while
       the browser is in the background, then copy something else on the computer: back on the page, the computer's newer text wins.
-- [ ] Latency: open the toolbar in the browser while something moves in Linux (a video, or drag a window) and note "Phone encode",
-      "Network round trip", "Browser buffer", "Decode" and the estimate, once over Wi-Fi and once over USB. On a still desktop the
-      estimate is far too high, because it counts half the time between two frames. The app's own statistics line shows the encode time too.
+- [ ] Latency: open the toolbar in the browser and note "Phone encode", "Network round trip", "Browser buffer", "Decode" and the
+      estimate, once over Wi-Fi and once over USB, with a still desktop and with a video playing in Linux. The app's own statistics
+      line shows the encode time too.
 - [ ] "Smooth playback" on: "Browser buffer" rises (or stays, on a very even network); off: it falls again. The switch survives a
       reconnect and a reload, and is off in a new tab.
 - [ ] The pointer follows the mouse the same or better than before, also in fast circles, and clicks, double clicks and drags land where

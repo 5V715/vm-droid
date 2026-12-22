@@ -28,8 +28,8 @@ test("each stage comes from the difference of two samples", () => {
   expect(result.fps).toBeCloseTo(50);
   expect(result.dropped).toBeCloseTo(2);
   expect(result.encode).toBe(8);
-  // 8 + 6 / 2 + 12 + 4 + 1000 / 50 / 2
-  expect(result.total).toBe(37);
+  // 8 + 6 / 2 + 12 + 4 + 1000 / 60 / 2
+  expect(result.total).toBe(35);
 });
 
 test("the time between two samples need not be a second", () => {
@@ -46,7 +46,7 @@ test("one sample gives only the network and what the phone says", () => {
 test("a value that is missing leaves out its stage and the sum", () => {
   for (const [missing, stage] of [
     ["jitterBufferDelay", "buffer"], ["jitterBufferEmittedCount", "buffer"], ["totalDecodeTime", "decode"],
-    ["framesDecoded", "decode"], ["framesReceived", "fps"],
+    ["framesDecoded", "decode"],
   ] as const) {
     for (const value of [undefined, NaN, Infinity, "1", null]) {
       const result = stages(sample(report(1000, FIRST)), sample(report(2000, { ...SECOND, [missing]: value }))!, phone);
@@ -58,8 +58,17 @@ test("a value that is missing leaves out its stage and the sum", () => {
   expect(stages(before, sample(after)!, null)).not.toHaveProperty("total");
   expect(stages(before, sample(after.slice(0, 2))!, phone)).not.toHaveProperty("total");
   // Not a part of the sum.
-  const { dropped, total } = stages(before, sample(report(2000, { ...SECOND, framesDropped: undefined }))!, phone);
-  expect([dropped, total]).toEqual([undefined, 37]);
+  const uncounted = { ...SECOND, framesDropped: undefined, framesReceived: undefined };
+  const { dropped, fps, total } = stages(before, sample(report(2000, uncounted))!, phone);
+  expect([dropped, fps, total]).toEqual([undefined, undefined, 35]);
+});
+
+test("a still desktop, whose picture is repeated once a second, does not wait for the next frame", () => {
+  const next = { jitterBufferDelay: 10.012, jitterBufferEmittedCount: 1001, totalDecodeTime: 2.004, framesDecoded: 1001,
+    framesReceived: 1011, framesDropped: 5 };
+  const result = stages(sample(report(1000, FIRST)), sample(report(2000, next))!, phone);
+  expect(result.fps).toBeCloseTo(1);
+  expect(result.total).toBe(35);
 });
 
 test("without a new frame there is no time for one", () => {

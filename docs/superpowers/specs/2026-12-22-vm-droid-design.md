@@ -214,10 +214,10 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   `control` once a second: `u16 BE` encode time in tenths of a ms (0 if unknown), `u16 BE` frames encoded
   per second, `u32 BE` kbit/s, `u8` limitation (0 none, 1 cpu, 2 bandwidth, 3 other). The page checks length
   and ranges. The open toolbar shows each stage and an estimate of the delay from phone to screen: encode +
-  half the round trip + browser buffer + decode + half a frame time. The estimate leaves out what
+  half the round trip + browser buffer + decode + half a frame at the nominal 60 Hz (8 ms). The current frame
+  rate does not count, as frames are made when Linux draws. The estimate leaves out what
   happens before the encoder (Linux drawing, the copy of the picture), the pacing of packets on the phone,
-  the computer's display, and the way of the input. On a still desktop, which sends about one frame a
-  second, half a frame time dominates it, so read it while something moves.
+  the computer's display, and the way of the input.
 - **Encoder settings:** checked in the bytecode of `HardwareVideoEncoder` in
   `io.github.webrtc-sdk:android:150.7871.10`. It sets the bitrate, constant bitrate mode, colour format, frame
   rate, a key frame every 3600 s (others on request), for High profile also profile High and level 3, and
