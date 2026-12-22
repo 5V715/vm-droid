@@ -232,7 +232,10 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - **Clipboard:** text, with glass-vm's messages. Where the browser allows the asynchronous clipboard
   API, copy in Linux arrives in the computer's clipboard and the computer's clipboard is sent on
   focus. Elsewhere Ctrl+V in the page sends the pasted text first, and a toolbar button shows the
-  last text copied in Linux.
+  last text copied in Linux. A limit of those browsers: they cannot tell the page whether the
+  computer's clipboard is new, so Ctrl+V pastes the computer's clipboard whenever the page has not
+  sent that text before, also when something newer was copied inside Linux. To paste that, use Linux's
+  own paste, such as the application's menu (the middle mouse button pastes what is selected).
 - **Page layout:** the video fills the window. A small handle at the top edge opens the toolbar:
   full screen, pointer mode, special keys, soft keyboard, clipboard, statistics (resolution, fps,
   bitrate, round-trip time), Log out.

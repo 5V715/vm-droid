@@ -2,6 +2,7 @@ package dev.silas.vmdroid.stream
 
 import android.os.Handler
 import android.os.SystemClock
+import dev.silas.vmdroid.link.Backlog
 import dev.silas.vmdroid.vm.VmController
 import dev.silas.vmdroid.web.Addresses
 import org.webrtc.DataChannel
@@ -16,6 +17,11 @@ import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import java.nio.ByteBuffer
+
+private const val MAX_BUFFERED = 8L * 1024 * 1024
+
+/** Whether the data channel, with [buffered] bytes still to go out, takes [size] more. */
+internal fun channelTakes(buffered: Long, size: Int) = buffered + size <= MAX_BUFFERED
 
 /**
  * One WebRTC connection, from the browser's offer to [close].
@@ -225,7 +231,7 @@ internal class Connection(
         // Linux decides how much it copies. A browser that does not take it loses texts, not the channel,
         // which libwebrtc would close when its own buffer is full.
         val open = channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return@onThread
-        if (open.bufferedAmount() + data.size <= MAX_BUFFERED) {
+        if (channelTakes(open.bufferedAmount(), data.size)) {
             open.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
         } else if (!dropLogged) {
             dropLogged = true
@@ -359,6 +365,5 @@ internal class Connection(
         const val MAX_CANDIDATES = 256
         const val MAX_MESSAGE = 64 * 1024
         const val MAX_BACKLOG = 4L * 1024 * 1024
-        const val MAX_BUFFERED = 8L * 1024 * 1024
     }
 }

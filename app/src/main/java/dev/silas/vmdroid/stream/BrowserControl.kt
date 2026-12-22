@@ -6,6 +6,7 @@ import dev.silas.vmdroid.link.InputEvent.Companion.EV_ABS
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_KEY
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_REL
 import dev.silas.vmdroid.link.Protocol
+import dev.silas.vmdroid.link.utf8
 import dev.silas.vmdroid.vm.DisplayMode
 import java.nio.ByteBuffer
 
@@ -131,7 +132,7 @@ class BrowserControl(
 
     private fun clipboardText(payload: ByteArray): String? {
         if (payload.size !in 1..Protocol.CLIPBOARD_LIMIT) return "a clipboard text that is empty or too long"
-        clipboard.fromBrowser(ClipboardParts.utf8(payload) ?: return "a clipboard text that is not UTF-8")
+        clipboard.fromBrowser(utf8(payload) ?: return "a clipboard text that is not UTF-8")
         return null
     }
 
@@ -229,5 +230,5 @@ private object BrowserMessages {
         return events.takeIf { it.all(if (type == Protocol.ABS_INPUT) ::isAbsolute else ::isRelative) }
     }
 
-    fun isText(payload: ByteArray) = payload.size <= MAX_TEXT && ClipboardParts.utf8(payload) != null
+    fun isText(payload: ByteArray) = payload.size <= MAX_TEXT && utf8(payload) != null
 }

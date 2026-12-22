@@ -3,6 +3,7 @@ package dev.silas.vmdroid
 import dev.silas.vmdroid.link.ClipboardSync
 import dev.silas.vmdroid.link.Protocol
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 
 class ClipboardSyncTest {
@@ -10,6 +11,9 @@ class ClipboardSyncTest {
     private val browser = mutableListOf<String>()
     private var connected = true
     private val sync = ClipboardSync { if (connected) linux.add(it) else false }
+
+    @Before
+    fun start() = sync.start()
 
     private fun open() = sync.connect { browser.add(it) }
 
@@ -74,5 +78,30 @@ class ClipboardSyncTest {
         sync.linuxConnected()
         open()
         assertEquals(emptyList<String>(), linux + browser)
+    }
+
+    /** The page still shows the desktop for a while after the VM ended. */
+    @Test
+    fun `what arrives after the VM ended is refused, not kept for the next run`() {
+        sync.forget()
+        connected = false
+        sync.fromBrowser("password")
+        sync.fromLinux("late")
+        connected = true
+        sync.linuxConnected()
+        sync.start()
+        sync.linuxConnected()
+        open()
+        assertEquals(emptyList<String>(), linux + browser)
+        sync.fromBrowser("of the next run")
+        assertEquals(listOf("of the next run"), linux)
+    }
+
+    @Test
+    fun `nothing is taken before the first start`() {
+        val idle = ClipboardSync { linux.add(it) }
+        idle.fromBrowser("early")
+        idle.linuxConnected()
+        assertEquals(emptyList<String>(), linux)
     }
 }

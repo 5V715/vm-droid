@@ -1,6 +1,6 @@
 package dev.silas.vmdroid
 
-import dev.silas.vmdroid.stream.Backlog
+import dev.silas.vmdroid.link.Backlog
 import dev.silas.vmdroid.stream.StatsMeter
 import dev.silas.vmdroid.stream.StreamStats
 import org.junit.Assert.assertEquals

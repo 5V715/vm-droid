@@ -1,4 +1,4 @@
-package dev.silas.vmdroid.stream
+package dev.silas.vmdroid.link
 
 import java.util.concurrent.atomic.AtomicLong
 

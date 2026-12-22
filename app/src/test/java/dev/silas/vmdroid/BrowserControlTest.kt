@@ -45,7 +45,10 @@ class BrowserControlTest {
     )
 
     @Before
-    fun open() = control.onOpen { toBrowser += it }
+    fun open() {
+        clipboard.start()
+        control.onOpen { toBrowser += it }
+    }
 
     private fun paste(text: String) = control.onMessage(Protocol.encode(Protocol.CLIPBOARD, text.toByteArray()))
     private fun begin(total: Int) =

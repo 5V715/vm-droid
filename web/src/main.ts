@@ -14,6 +14,8 @@ import { size, windowSize } from "./wire";
 
 const RESIZE_MS = 250;
 const REQUEST_MS = 5000;
+const DENIED = "Clipboard access was denied in this browser. Use Ctrl+V to paste and the toolbar to copy.";
+const TOO_LONG = "The copied text is too long to send to Linux (over 1 MB).";
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = element<HTMLVideoElement>("screen");
@@ -79,6 +81,15 @@ const sound = new Sound(element<HTMLAudioElement>("sound"), (state) => {
   soundProblem.hidden = state !== "unsupported";
 });
 
+/** Set until the denial has been shown: it can come while the login is what the page shows. */
+let deniedUntold = false;
+
+function tellDenied() {
+  if (!deniedUntold || !onDesktop) return;
+  deniedUntold = false;
+  toolbar.notice(DENIED);
+}
+
 const clipboard = new PageClipboard({
   send: (frame) => client.send(frame),
   api: navigator.clipboard,
@@ -87,7 +98,11 @@ const clipboard = new PageClipboard({
   active: () => onDesktop,
   focused: () => document.hasFocus(),
   linuxText: (text) => toolbar.linuxText(text),
-  denied: () => toolbar.clipboardDenied(),
+  denied: () => {
+    deniedUntold = true;
+    tellDenied();
+  },
+  tooLong: () => toolbar.notice(TOO_LONG),
 });
 
 const client = new Client(
@@ -106,6 +121,7 @@ const client = new Client(
       sentSize = "";
       sendSize();
       clipboard.connected();
+      tellDenied();
     },
     message: (data) => clipboard.receive(data),
     failed: (text) => {
@@ -231,7 +247,7 @@ for (const type of ["pointerdown", "pointerup", "click", "keydown"]) {
 
 video.addEventListener("blur", desktop.release);
 window.addEventListener("blur", desktop.release);
-window.addEventListener("focus", () => void clipboard.focus());
+window.addEventListener("focus", () => void clipboard.sync());
 document.addEventListener("visibilitychange", () => {
   desktop.release();
   client.visibilityChanged();

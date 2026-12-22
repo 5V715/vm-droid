@@ -15,12 +15,13 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 const names = ["ControlLeft", "ShiftLeft", "MetaLeft", "KeyV", "KeyZ", "Period"];
 
 /** A page with a computer's clipboard. What goes to the phone shows as "clip:text" and "KeyV+" or "KeyV-". */
-async function page(options: { permission?: string | null; mac?: boolean; api?: boolean } = {}) {
+async function page(options: { permission?: string | null; mac?: boolean; api?: boolean; readOnly?: boolean } = {}) {
   const computer = { text: "", focused: true, active: true, read: null as null | (() => Promise<string>), refuse: "" };
   const sent: string[] = [];
   const shown: (string | null)[] = [];
   const written: string[] = [];
   let denied = 0;
+  let tooLong = 0;
   const send = (frame: Uint8Array) => {
     const payload = frame.subarray(5);
     if (frame[0] === CLIPBOARD) sent.push(`clip:${new TextDecoder().decode(payload)}`);
@@ -38,7 +39,7 @@ async function page(options: { permission?: string | null; mac?: boolean; api?: 
     send,
     api: options.api === false ? undefined : {
       readText: () => computer.read?.() ?? Promise.resolve(computer.text),
-      writeText: async (text) => {
+      writeText: options.readOnly ? undefined : async (text: string) => {
         if (computer.refuse) throw new DOMException("no", computer.refuse);
         computer.text = text;
         written.push(text);
@@ -52,6 +53,7 @@ async function page(options: { permission?: string | null; mac?: boolean; api?: 
     focused: () => computer.focused,
     linuxText: (text) => shown.push(text),
     denied: () => denied++,
+    tooLong: () => tooLong++,
   });
   await settle();
   const input = new Input(send);
@@ -63,6 +65,7 @@ async function page(options: { permission?: string | null; mac?: boolean; api?: 
   return {
     clipboard, computer, shown, written, status, input,
     denied: () => denied,
+    tooLong: () => tooLong,
     down: (...args: Parameters<typeof event>) => pasting.down(event(...args)),
     up: (code: string, key = "x") => pasting.up(event(code, key)),
     pasted: (text: string) => pasting.pasted(text),
@@ -74,14 +77,14 @@ async function page(options: { permission?: string | null; mac?: boolean; api?: 
 test("unchanged clipboard is not sent again on focus", async () => {
   const { clipboard, computer, take } = await page();
   computer.text = "one";
-  await clipboard.focus();
-  await clipboard.focus();
+  await clipboard.sync();
+  await clipboard.sync();
   await clipboard.sync();
   expect(take()).toEqual(["clip:one"]);
   computer.text = "two";
-  await clipboard.focus();
+  await clipboard.sync();
   computer.text = "";
-  await clipboard.focus();
+  await clipboard.sync();
   expect(take()).toEqual(["clip:two"]);
 });
 
@@ -89,7 +92,7 @@ test("nothing is read while the desktop is not shown or the page has no focus", 
   const { clipboard, computer, take } = await page();
   computer.text = "secret";
   computer.active = false;
-  await clipboard.focus();
+  await clipboard.sync();
   computer.active = true;
   computer.focused = false;
   await clipboard.sync();
@@ -100,14 +103,14 @@ test("Linux's text is written to the computer and not sent back", async () => {
   const { clipboard, computer, written, take, shown } = await page();
   clipboard.receive(fromLinux("from Linux"));
   await settle();
-  await clipboard.focus();
+  await clipboard.sync();
   expect(written).toEqual(["from Linux"]);
   expect(take()).toEqual([]);
   // Windows gives it back with its own line ends.
   clipboard.receive(fromLinux("a\nb"));
   await settle();
   computer.text = "a\r\nb";
-  await clipboard.focus();
+  await clipboard.sync();
   expect(take()).toEqual([]);
   expect(shown.filter((text) => text !== null)).toEqual([]);
 });
@@ -115,14 +118,14 @@ test("Linux's text is written to the computer and not sent back", async () => {
 test("without focus Linux's text waits for it, before the computer's is read", async () => {
   const { clipboard, computer, written, take } = await page();
   computer.text = "old";
-  await clipboard.focus();
+  await clipboard.sync();
   take();
   computer.focused = false;
   clipboard.receive(fromLinux("from Linux"));
   await settle();
   expect(written).toEqual([]);
   computer.focused = true;
-  await clipboard.focus();
+  await clipboard.sync();
   expect(written).toEqual(["from Linux"]);
   expect(take()).toEqual([]);
 });
@@ -130,12 +133,12 @@ test("without focus Linux's text waits for it, before the computer's is read", a
 test("a text that cannot be written is offered in the toolbar, and the old one is not sent again", async () => {
   const { clipboard, computer, shown, take } = await page();
   computer.text = "old";
-  await clipboard.focus();
+  await clipboard.sync();
   take();
   computer.refuse = "DataError";
   clipboard.receive(fromLinux("from Linux"));
   await settle();
-  await clipboard.focus();
+  await clipboard.sync();
   expect(shown.at(-1)).toBe("from Linux");
   expect(take()).toEqual([]);
 });
@@ -161,7 +164,7 @@ test("a denied permission switches to the fallback once", async () => {
   await clipboard.sync();
   computer.read = null;
   computer.text = "text";
-  await clipboard.focus();
+  await clipboard.sync();
   status.onchange?.();
   expect([denied(), clipboard.direct, take()]).toEqual([1, false, []]);
   clipboard.receive(fromLinux("from Linux"));
@@ -332,4 +335,92 @@ test("Linux's parts are put together within their bounds", () => {
   expect(text.receive(encode(GUEST_CLIPBOARD, Uint8Array.of(0xff)))).toBeNull();
   expect(text.receive(encode(GUEST_CLIPBOARD, new Uint8Array(CLIPBOARD_LIMIT + 1)))).toBeNull();
   expect(text.receive(Uint8Array.of(GUEST_CLIPBOARD, 0, 0, 0, 9, 97))).toBeNull();
+});
+
+test("a paste event that comes after the key has gone only brings the text", async () => {
+  const { down, up, pasted, take } = await page({ permission: null });
+  down("ControlLeft", "Control", { ctrlKey: true });
+  down("KeyV", "v", { ctrlKey: true });
+  await vi.advanceTimersByTimeAsync(151);
+  // Repeats of the held key are no new press.
+  down("KeyV", "v", { ctrlKey: true, repeat: true });
+  pasted("fresh");
+  expect(take()).toEqual(["ControlLeft+", "KeyV+", "KeyV-", "clip:fresh"]);
+  up("KeyV", "v");
+  // A later paste from a menu presses the keys again, after another key or a while.
+  down("KeyZ", "z", { ctrlKey: true });
+  take();
+  pasted("menu");
+  expect(take()).toContain("KeyV+");
+  up("KeyZ", "z");
+  down("KeyV", "v", { ctrlKey: true });
+  await vi.advanceTimersByTimeAsync(150 + 1000);
+  take();
+  pasted("later");
+  expect(take()).toContain("KeyV+");
+});
+
+test("a text over 1 MiB is told and not pasted, with and without the clipboard API", async () => {
+  const huge = "é".repeat(CLIPBOARD_LIMIT / 2 + 1);
+  const direct = await page();
+  direct.computer.text = huge;
+  await direct.clipboard.sync();
+  await direct.clipboard.sync();
+  expect([direct.tooLong(), direct.take()]).toEqual([1, []]);
+  direct.down("ControlLeft", "Control", { ctrlKey: true });
+  direct.down("KeyV", "v", { ctrlKey: true });
+  direct.up("KeyV", "v");
+  direct.up("ControlLeft", "Control");
+  await settle();
+  expect([direct.tooLong(), direct.take()]).toEqual([2, ["ControlLeft+", "ControlLeft-"]]);
+
+  const fallback = await page({ permission: null });
+  fallback.down("ControlLeft", "Control", { ctrlKey: true });
+  fallback.down("KeyV", "v", { ctrlKey: true });
+  fallback.pasted(huge);
+  await vi.advanceTimersByTimeAsync(1000);
+  fallback.pasted(huge);
+  expect([fallback.tooLong(), fallback.take()]).toEqual([2, ["ControlLeft+"]]);
+});
+
+test("copying without a way to write records nothing", async () => {
+  const { clipboard, pasted, take } = await page({ readOnly: true });
+  clipboard.receive(fromLinux("from Linux"));
+  await clipboard.copy();
+  pasted("from Linux");
+  expect(take()).toContain("clip:from Linux");
+});
+
+test("a newer copy on the computer wins over Linux's waiting text", async () => {
+  const { clipboard, computer, written, take } = await page();
+  computer.text = "old";
+  await clipboard.sync();
+  take();
+  computer.focused = false;
+  clipboard.receive(fromLinux("from Linux"));
+  await settle();
+  computer.text = "newer";
+  computer.focused = true;
+  await clipboard.sync();
+  await clipboard.sync();
+  expect([take(), written, computer.text]).toEqual([["clip:newer"], [], "newer"]);
+  // Something that is no text is newer too.
+  computer.focused = false;
+  clipboard.receive(fromLinux("again"));
+  await settle();
+  computer.text = "";
+  computer.focused = true;
+  await clipboard.sync();
+  expect([take(), written]).toEqual([[], []]);
+});
+
+test("Linux's waiting text is written while the desktop is not shown, unless the computer has a newer one", async () => {
+  const { clipboard, computer, written } = await page();
+  computer.focused = false;
+  clipboard.receive(fromLinux("from Linux"));
+  await settle();
+  computer.focused = true;
+  computer.active = false;
+  await clipboard.sync();
+  expect(written).toEqual(["from Linux"]);
 });

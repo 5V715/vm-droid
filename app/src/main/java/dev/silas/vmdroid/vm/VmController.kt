@@ -101,6 +101,7 @@ class VmController(
             stopRequested = false
             forceOff = false
             mutableState.value = VmState.Booting(backend)
+            clipboard.start()
         }
         mutableLog.value = emptyList()
         log(DEVICE)
@@ -122,6 +123,8 @@ class VmController(
                 // Also when the sequence was never reached.
                 keys.clear()
                 problem?.let(::log)
+                // Before Off: the next start must not be undone by this.
+                clipboard.forget()
                 synchronized(this) { mutableState.value = VmState.Off(problem) }
                 onEnd()
             }
@@ -216,7 +219,6 @@ class VmController(
         } finally {
             link = null
             control?.close()
-            clipboard.forget()
             audio.close()
             files.close()
             running.kill()

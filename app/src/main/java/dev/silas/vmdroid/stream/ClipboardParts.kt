@@ -1,8 +1,8 @@
 package dev.silas.vmdroid.stream
 
 import dev.silas.vmdroid.link.Protocol
+import dev.silas.vmdroid.link.utf8
 import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 
 /**
  * A clipboard text can be larger than one message on the data channel should be, so it then goes in
@@ -10,13 +10,6 @@ import java.nio.charset.CharacterCodingException
  * same for the page.
  */
 object ClipboardParts {
-    /** The text, or null if [bytes] are not UTF-8. */
-    fun utf8(bytes: ByteArray): String? = try {
-        bytes.decodeToString(throwOnInvalidSequence = true)
-    } catch (_: CharacterCodingException) {
-        null
-    }
-
     /** Linux's text as messages for the browser. */
     fun forBrowser(text: String): List<ByteArray> {
         val bytes = text.encodeToByteArray()
@@ -73,7 +66,7 @@ class ClipboardAssembly {
         if (ignored) return null
         if (target == null) return NOT_BEGUN
         if (!complete) return "an incomplete clipboard text"
-        onText(ClipboardParts.utf8(target) ?: return "a clipboard text that is not UTF-8")
+        onText(utf8(target) ?: return "a clipboard text that is not UTF-8")
         return null
     }
 

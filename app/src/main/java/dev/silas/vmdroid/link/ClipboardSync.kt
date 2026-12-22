@@ -11,6 +11,8 @@ class ClipboardSync(
     /** Sends a text to Linux without waiting; false when Linux did not take it. */
     private val toLinux: (String) -> Boolean,
 ) {
+    /** Only while the VM runs: what comes before or after is refused, not kept for another run. */
+    private var active = false
     private var last: String? = null
 
     /** Sends a text to the browser, without waiting. Null while there is none. */
@@ -21,6 +23,13 @@ class ClipboardSync(
 
     /** The browser's last text while Linux did not take it. */
     private var forLinux: String? = null
+
+    /** The VM starts, with all the boots that the start may take. */
+    @Synchronized
+    fun start() {
+        forget()
+        active = true
+    }
 
     @Synchronized
     fun connect(toBrowser: (String) -> Unit) {
@@ -36,7 +45,7 @@ class ClipboardSync(
 
     @Synchronized
     fun fromBrowser(text: String) {
-        if (!fits(text)) return
+        if (!takes(text)) return
         // Either way it is newer than what waits for either side.
         forBrowser = null
         forLinux = null
@@ -46,7 +55,7 @@ class ClipboardSync(
 
     @Synchronized
     fun fromLinux(text: String) {
-        if (!fits(text) || text == last) return
+        if (!takes(text) || text == last) return
         last = text
         forLinux = null
         val send = browser
@@ -63,11 +72,12 @@ class ClipboardSync(
     /** The VM ended: its texts are not kept for the next run. */
     @Synchronized
     fun forget() {
+        active = false
         last = null
         forBrowser = null
         forLinux = null
     }
 
-    private fun fits(text: String) =
-        text.isNotEmpty() && text.length <= Protocol.CLIPBOARD_LIMIT && text.encodeToByteArray().size <= Protocol.CLIPBOARD_LIMIT
+    private fun takes(text: String) =
+        active && text.isNotEmpty() && text.length <= Protocol.CLIPBOARD_LIMIT && text.encodeToByteArray().size <= Protocol.CLIPBOARD_LIMIT
 }

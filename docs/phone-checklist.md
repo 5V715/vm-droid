@@ -110,3 +110,5 @@ browser on the same Wi-Fi.
       in Linux, the toolbar shows the text, and Copy puts it on the computer. No paste popup comes up while typing.
 - [ ] Deny clipboard access in Chrome: the toolbar says so, and Ctrl+V and Copy work as in Firefox.
 - [ ] Nothing of all this appears in the phone's own clipboard, and what is copied on the phone does not reach Linux.
+- [ ] A text of over 1 MB is not sent: the toolbar opens and says so, and Ctrl+V pastes nothing. In Chrome, copy in Linux while
+      the browser is in the background, then copy something else on the computer: back on the page, the computer's newer text wins.

@@ -22,11 +22,15 @@ export interface ToolbarActions {
 /** How much of Linux's text is shown, in characters. */
 const PREVIEW = 200;
 
+/** By characters, so that none is cut in half. */
+export const preview = (text: string) => Array.from(text.slice(0, 2 * PREVIEW)).slice(0, PREVIEW).join("");
+
 export interface Toolbar {
   close(): void;
   /** Linux's last text to copy by hand, or null for none. */
   linuxText(text: string | null): void;
-  clipboardDenied(): void;
+  /** Opens the bar with a message, which goes when the bar is closed. */
+  notice(text: string): void;
 }
 
 export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar {
@@ -43,6 +47,7 @@ export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar
     if (value === open) return;
     open = value;
     root.classList.toggle("open", open);
+    if (!open) find("#clipboard-notice").hidden = true;
     handle.setAttribute("aria-expanded", String(open));
     actions.opened(open);
   };
@@ -84,11 +89,14 @@ export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar
     close: () => show(false),
     linuxText(text) {
       find("#clipboard").hidden = text === null;
-      // By characters, so that none is cut in half. Never as HTML: it is whatever Linux had.
-      find("#clipboard-text").textContent = Array.from((text ?? "").slice(0, 2 * PREVIEW)).slice(0, PREVIEW).join("");
+      // Never as HTML: it is whatever Linux had.
+      find("#clipboard-text").textContent = preview(text ?? "");
     },
-    clipboardDenied() {
-      find("#clipboard-denied").hidden = false;
+    notice(text) {
+      const notice = find("#clipboard-notice");
+      notice.textContent = text;
+      notice.hidden = false;
+      show(true);
     },
   };
 }

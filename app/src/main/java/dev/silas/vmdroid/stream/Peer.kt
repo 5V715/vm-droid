@@ -3,6 +3,7 @@ package dev.silas.vmdroid.stream
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import dev.silas.vmdroid.link.Backlog
 import dev.silas.vmdroid.vm.VmController
 import dev.silas.vmdroid.web.Signalling
 import kotlinx.coroutines.flow.MutableStateFlow
