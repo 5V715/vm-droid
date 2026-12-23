@@ -102,10 +102,14 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - CI as in glass-vm: one workflow for the app, one for the guest image.
 - **Builds and signing:** the build to install is the release build: not debuggable, not shrunk (there are no
   R8 keep rules for libwebrtc), signed with Silas's own key. The key is not in the repository; CI gets it from
-  the repository's secrets. The build reads it from `VMDROID_KEYSTORE`, `VMDROID_KEYSTORE_PASSWORD` and `VMDROID_KEY_ALIAS`, and
-  fails without them. CI checks the certificate's SHA-256
+  the repository's secrets. CI has two jobs, so that no third-party code runs with the key. `build` has no secrets:
+  it tests, lints and makes an unsigned release APK (`-PvmdroidUnsigned=true`). `sign`, on a fresh runner, signs it
+  with the Android SDK tools found there. It has no checkout, no Gradle, no npm and only GitHub's own download and
+  upload actions. All actions are pinned to commits. A local release build reads the key from `VMDROID_KEYSTORE`,
+  `VMDROID_KEYSTORE_PASSWORD` and `VMDROID_KEY_ALIAS`, and fails without them. `sign` checks the package, that it is
+  not debuggable, that it has no permission to record, and the certificate's SHA-256
   (`C5:4A:C3:EC:A2:F9:08:AE:E3:86:D8:F6:59:16:CD:06:42:12:97:A9:8A:A1:50:91:28:95:CA:5E:58:31:15:18`)
-  and uploads `vm-droid.apk`. Without the secrets, as in a fork, CI only tests and lints. The debug build is
+  and uploads `vm-droid.apk`. Without the secrets, as in a fork, there is only the unsigned APK. The debug build is
   for development: app id `dev.silas.vmdroid.debug`, name "VM Droid (debug)", signed with the key in the
   repository, so it cannot be installed over the real app. Approved by Silas on 23 December 2026.
 
@@ -321,11 +325,13 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - In transit: HTTPS for the page and signalling, DTLS-SRTP for the stream.
 - The guest stays untrusted towards the app, as in glass-vm: every message and framebuffer field is
   checked. The browser is untrusted towards the app in the same way.
-- The installed build is not debuggable and signed with a private key: ADB's `run-as` and `adb backup` do not
-  reach the app's files, and an APK signed with another key does not install over it.
+- The installed build is not debuggable, so ADB's `run-as` does not reach the app's files and no debugger attaches.
+  It is signed with a private key, so an update built by someone else does not install over it. Its data is
+  excluded from backup and transfer (`allowBackup="false"` and the data-extraction rules), so `adb backup` does not get it.
 - Not covered: a rooted or compromised phone while the VM runs; key loggers or screen capture on the
   computer whose browser is used; an unlocked phone with USB debugging on and an authorised computer, which can
-  install other apps and read the screen; someone who has the signing key or can change the builds.
+  install other apps and read the screen; someone who has the signing key or can change the code or the builds; the
+  build's dependencies and actions, which do not see the key but can change what goes into the APK that is signed.
 
 ## Expected performance (to be measured on the Pixel 9a)
 

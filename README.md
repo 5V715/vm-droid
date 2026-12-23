@@ -266,13 +266,23 @@ transfer to a new phone leave this app's data out.
 certificate warning is accepted could relay the code and take over the session. The phone's "who is
 connected" line and the fingerprint comparison are the defence for now.
 
-**The app's build:** `vm-droid.apk` is not debuggable and is signed with a private key. So `adb shell run-as`
-and `adb backup` do not reach the app's files, no debugger can attach to it, and an APK signed with another
-key does not install over it. This does **not** protect an unlocked phone with USB debugging on and an
+**The app's build:**
+
+- `vm-droid.apk` is not debuggable. So `adb shell run-as` does not reach the app's files, and no debugger can
+  attach to it.
+- It is signed with a private key. So an update that someone else built does not install over it.
+- The app excludes its data from Android's backup and from the transfer to a new phone. So `adb backup` does
+  not get its files.
+
+This does **not** protect an unlocked phone with USB debugging on and an
 authorised computer: that computer can still install other apps, read the screen, and so see the login code.
-Turn USB debugging off after the setup if you do not need it. Whoever has the signing key, or can change this
-repository's builds, can make an update that gets the disk key the next time you confirm your fingerprint.
-Install only APKs that you built or got from this repository's builds.
+Turn USB debugging off after the setup if you do not need it.
+
+You also trust the build. Whoever has the signing key, or can change this repository's code or builds, can make
+an update that gets the disk key the next time you confirm your fingerprint. The libraries, build plugins and
+GitHub actions that the build uses never see the key, but they can still change what goes into the APK before
+it is signed. The job that signs runs only two actions of GitHub's own and the Android SDK tools on GitHub's
+machine. Install only APKs that you built or got from this repository's builds.
 
 ## Limits
 
@@ -342,9 +352,13 @@ Needs JDK 17, the Android SDK and NDK, and Node 22.
     variables: `VMDROID_KEYSTORE` (path of the keystore file), `VMDROID_KEYSTORE_PASSWORD` (for the keystore
     and the key) and `VMDROID_KEY_ALIAS`. Without them it fails. An APK signed with your own key does not
     install over one from this repository's builds.
-  - The App workflow takes the key from the repository secrets `SIGNING_KEYSTORE_BASE64`,
-    `SIGNING_KEYSTORE_PASSWORD` and `SIGNING_KEY_ALIAS`. Without them it only runs the tests and lint, and
-    builds no APK to install.
+  - `./gradlew assembleRelease -PvmdroidUnsigned=true` makes the same build without a signature,
+    `app-release-unsigned.apk`, and does not read the three variables. Android does not install it. It is for
+    the App workflow, so that Gradle and its plugins never run with the key.
+  - The App workflow has two jobs. `build` tests, lints and makes the unsigned APK (`vm-droid-unsigned`), without
+    any secret. `sign` signs and checks it on another machine and uploads `vm-droid-apk`. It takes the key from
+    the repository secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PASSWORD` and `SIGNING_KEY_ALIAS`.
+    Without them it signs nothing, and there is no APK to install.
 - `web/`: the page. `npm --prefix web ci && npm --prefix web test && npm --prefix web run build`
 - `guest/`: the Linux image.
   - `python3 -m unittest -v` in `guest/agent`.
