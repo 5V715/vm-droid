@@ -138,7 +138,8 @@ browser on the same Wi-Fi.
       if the page does not load, the app must stop listing these addresses or bind IPv6 too.
 - [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access.
 - [ ] With a VPN on the phone (and Wi-Fi on): note whether the page loads and the desktop appears on the Wi-Fi address,
-      which addresses the app lists (none of the VPN), and the Log's "Stream address …" lines. The README says that this is
+      which addresses the app lists (none of the VPN), and the Log's "Stream address …" lines. A browser behind another router is
+      refused if its address falls into the VPN's range (such as 10.2.0.7 with a VPN of 10.0.0.0/8): that is intended. The README says that this is
       not tried: update it with the result.
 - [ ] A short sound right after a silence, such as a notification, plays without a click or a gap in its first moments.
 - [ ] Clipboard, in Chrome (allow clipboard access when it asks): copy a text on the computer, click the desktop, paste in Linux:

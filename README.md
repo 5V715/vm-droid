@@ -190,7 +190,8 @@ Text only, up to 1 MiB.
   network, a VPN's or mobile data's. That is to keep programs in Linux from the login page; it is not tried on a
   phone yet. If such a network uses the same addresses as the Wi-Fi, the app cannot tell them apart and answers.
   It also answers a caller from a network that the phone is not in itself, for example behind a router or
-  further away in a VPN. Whoever is on a local network with the phone gets the login page, and still needs the
+  further away in a VPN, but not if the caller's address falls into the range of the phone's VPN or mobile data.
+  Whoever is on a local network with the phone gets the login page, and still needs the
   code.
 - **VPN on the phone:** you cannot log in over it. Whether the stream works over Wi-Fi while a VPN is on is
   not tried. The [phone checklist](docs/phone-checklist.md) has the check.
