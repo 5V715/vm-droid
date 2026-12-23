@@ -259,6 +259,9 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   libwebrtc ignore every other interface, such as USB tethering. The browser gets only the candidates of
   local networks (see "Where it answers"), also none with a name in place of an address. The app's log names
   the interfaces and the addresses offered.
+  The monitor also binds each socket to the network of its address. Without it, replies follow the phone's
+  default network, so the stream over Wi-Fi may fail when Wi-Fi is not the default: without internet while
+  mobile data is on, or with a VPN. The phone checklist has a step for each.
 - **Reconnect:** the page reconnects by itself while its session is valid. The VM and its programs
   are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
   copying frames.
@@ -336,5 +339,11 @@ The toolbar's statistics give the delay of each stage; the app's statistics line
 - The HTTPS/WebSocket server library (must do TLS on Android; Ktor is preferred if an engine fits).
 - How the initramfs step is built (initramfs-tools hook, a small C or shell helper for vsock).
 - The audio path chosen after the spike (done: a WebRTC track, see Stream).
+- If the stream over Wi-Fi fails when Wi-Fi is not the phone's default network (see ICE): **untried** idea.
+  Leave libwebrtc's network monitor on and disable its field trial
+  `WebRTC-AndroidNetworkMonitor-IsAdapterAvailable`, whose name is in the native library used here. By libwebrtc's
+  current source, interfaces that Android does not report then count as available, so USB and hotspot
+  addresses would be offered while Wi-Fi sockets stay bound to their network. Whether this build then uses an
+  unbound socket for USB and the hotspot has to be tried on the phone.
 - The order of work inside milestone 1, as long as the first deliverable is: encrypted boot with
   fingerprint, login with code, picture and input. Sound and clipboard may follow as a second step.

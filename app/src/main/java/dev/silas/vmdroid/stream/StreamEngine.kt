@@ -49,8 +49,13 @@ internal class StreamEngine(context: Context, sound: GuestAudio, log: (String) -
                 .setOptions(
                     PeerConnectionFactory.Options().apply {
                         networkIgnoreMask = PeerConnectionFactory.Options.ADAPTER_TYPE_LOOPBACK
-                        // It knows only the networks that the phone itself uses. While it runs, libwebrtc
+                        // The monitor knows only the networks that the phone itself uses. While it runs, libwebrtc
                         // ignores all other interfaces: USB tethering and the phone's own hotspot.
+                        // It also has a second job, which is lost here: it binds each socket to the network of its
+                        // address. Without that, replies follow the phone's default network. When that is not the
+                        // Wi-Fi (a Wi-Fi without internet while mobile data is on, or a VPN), the stream over Wi-Fi
+                        // may fail although the page loads. Two steps of docs/phone-checklist.md watch for this:
+                        // Wi-Fi with mobile data on and without internet, and a VPN on the phone.
                         disableNetworkMonitor = true
                     },
                 )
