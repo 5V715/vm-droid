@@ -4,6 +4,7 @@ import dev.silas.vmdroid.link.AudioLink
 import dev.silas.vmdroid.link.AudioStream
 import dev.silas.vmdroid.link.LinkStream
 import dev.silas.vmdroid.link.Protocol
+import dev.silas.vmdroid.link.SoundLines
 import dev.silas.vmdroid.link.WaitSupport
 import dev.silas.vmdroid.link.WritePort
 import org.junit.Assert.assertArrayEquals
@@ -34,6 +35,7 @@ class AudioLinkTest {
 
     private val pcm = CopyOnWriteArrayList<ByteArray>()
     private val log = CopyOnWriteArrayList<String>()
+    private val lines = SoundLines(log::add)
 
     /** What the link makes of one connection on which the guest sends [bytes]. */
     private fun receive(bytes: ByteArray) {
@@ -44,11 +46,11 @@ class AudioLinkTest {
             if (connected) throw IOException("once is enough")
             connected = true
             Stream(bytes)
-        }, pcm::add, {
+        }, pcm::add, SoundLines({
             log += it
             // Every connection here ends with a problem, at the latest because nothing more comes.
             if (it.startsWith("no sound: ")) ended.countDown()
-        })
+        }))
         link.start()
         assertTrue(ended.await(5, TimeUnit.SECONDS))
         link.close()
@@ -124,7 +126,7 @@ class AudioLinkTest {
             if (used) throw IOException("once is enough")
             used = true
             guest
-        }, pcm::add, log::add, listening::add)
+        }, pcm::add, lines, listening::add)
         assertFalse("not connected", link.sendMic(ByteArray(1920)))
         link.start()
         guest.say(Protocol.MIC_ON)
@@ -228,7 +230,7 @@ class AudioLinkTest {
 
     private fun hanging(guest: HangingGuest, test: (AudioLink) -> Unit) {
         val left = LinkedBlockingQueue(listOf(guest))
-        val link = AudioLink({ true }, { left.poll() ?: throw IOException("no more") }, pcm::add, log::add, listening::add)
+        val link = AudioLink({ true }, { left.poll() ?: throw IOException("no more") }, pcm::add, lines, listening::add)
         link.start()
         guest.say(Protocol.MIC_ON)
         assertEquals(true, listening.poll(5, TimeUnit.SECONDS))
@@ -297,6 +299,20 @@ class AudioLinkTest {
             assertEquals("closed", 0, guest.closed.count)
         }
         assertEquals("the message never came", 0, pcm.size)
+    }
+
+    @Test
+    fun eachBootSaysThatSoundIsConnected() {
+        repeat(2) {
+            pcm.clear()
+            listening.clear()
+            connected(Guest().also { guest = it }) {
+                guest.say(Protocol.AUDIO)
+                val deadline = System.nanoTime() + 5_000_000_000
+                while (pcm.isEmpty() && System.nanoTime() < deadline) Thread.sleep(10)
+            }
+        }
+        assertEquals(log.toString(), 2, log.count { it == "sound is connected" })
     }
 
     @Test

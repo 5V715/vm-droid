@@ -175,7 +175,8 @@ browser on the same Wi-Fi.
       Microphone point of the spec.
 - [ ] Sound returns, and the Log shows no growing number of repeated lines: after Linux was shut down and started again several
       times, and after `sudo pkill -STOP -f glassvm_agent` in Linux for a minute, followed by `sudo pkill -CONT -f glassvm_agent`.
-      Do the second once with the microphone off and once while it is on and `arecord` runs.
+      Do the second once with the microphone off and once while it is on and `arecord` runs. (After five lost connections in one
+      run of the VM the Log says that further lines of this kind are left out. That is meant to be so.)
 - [ ] After the microphone was used, the Log does not say "Android refuses to wait for it". If it does, a Linux that hangs can
       leave one waiting thread per reconnect until the VM ends.
 - [ ] Linux's sound still plays while the microphone is on, without crackling, and the picture is no later than without it. In a call

@@ -21,6 +21,7 @@ import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
 import dev.silas.vmdroid.link.GuestLines
 import dev.silas.vmdroid.link.Protocol
+import dev.silas.vmdroid.link.SoundLines
 import dev.silas.vmdroid.link.VsockStream
 import dev.silas.vmdroid.link.WaitSupport
 import dev.silas.vmdroid.link.audioStream
@@ -48,6 +49,13 @@ sealed interface VmState {
 data class DisplayMode(val width: Int, val height: Int, val fps: Int)
 
 data class VmSettings(val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String, val diskGib: Int)
+
+/** What limits the lines that Linux can cause in the log. One for a whole run of the VM, with all its boots. */
+private class RunLines(log: (String) -> Unit) {
+    val guestLines = GuestLines(log)
+    val soundLines = SoundLines(log)
+    val waitSupport = WaitSupport(log)
+}
 
 /** Owns the one VM. Every start runs on its own thread until the VM has ended. */
 class VmController(
@@ -115,7 +123,7 @@ class VmController(
         }
         mutableLog.value = emptyList()
         log(DEVICE)
-        val lines = GuestLines(::log)
+        val run = RunLines(::log)
         thread(name = "vm") {
             var problem: String? = null
             try {
@@ -127,7 +135,7 @@ class VmController(
                     onBroken = { if (settings.graphics == GraphicsChoice.AUTO) store.markBroken(it.name) },
                     stopped = { stopRequested }, ::log,
                 )
-                problem = sequence.run { bootAndLog(settings, it, keys, sequence, lines) }
+                problem = sequence.run { bootAndLog(settings, it, keys, sequence, run) }
             } catch (e: Exception) {
                 problem = e.message ?: e.toString()
             } finally {
@@ -146,12 +154,12 @@ class VmController(
 
     /** One boot, with what Android's own processes logged about it. */
     private fun bootAndLog(
-        settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence, lines: GuestLines,
+        settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence, run: RunLines,
     ): Outcome {
         mutableState.update { if (it == VmState.Stopping) it else VmState.Booting(backend) }
         val startedAt = System.currentTimeMillis()
         try {
-            return runOnce(settings, backend, keys, sequence, lines)
+            return runOnce(settings, backend, keys, sequence, run)
         } finally {
             // Also after a normal end: Android logs there why GPU memory was refused, for example.
             Thread.sleep(SYSTEM_LOG_DELAY_MS)
@@ -161,7 +169,7 @@ class VmController(
 
     /** Runs the VM until it ends, or until it is clear that Linux can't use the GPU mode. */
     private fun runOnce(
-        settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence, lines: GuestLines,
+        settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence, run: RunLines,
     ): Outcome {
         val guestInfo = AtomicReference<GuestInfo>()
         val answeredAt = AtomicLong()
@@ -179,10 +187,9 @@ class VmController(
         )
         val end = BootEnd()
         var control: ControlLink? = null
-        val waitSupport = WaitSupport(::log)
         val audio = AudioLink(
-            { guestInfo.get() != null && !rejected() }, { audioStream(running.connect(it), waitSupport) },
-            { onSound(it) }, ::log, mic::linuxListens,
+            { guestInfo.get() != null && !rejected() }, { audioStream(running.connect(it), run.waitSupport) },
+            { onSound(it) }, run.soundLines, mic::linuxListens,
         )
         val files = FileLink({ guestInfo.get() != null && !rejected() }, running::connect, ::fileServer, ::log)
         val collectors = mutableListOf<CancellableInput>()
@@ -198,7 +205,7 @@ class VmController(
                     if (guestInfo.get() == null) answeredAt.set(System.nanoTime())
                     guestInfo.compareAndSet(null, guest)
                     if (!rejected()) displayMode?.let(::sendDisplayMode)
-                    lines.up(
+                    run.guestLines.up(
                         listOfNotNull(
                             "Linux is up, renderer: ${guest.renderer}, version ${guest.version}, image ${guest.image ?: "unknown"}",
                             "The Linux image is older than the app. Import the one that came with it.".takeIf { guest.isOld },
@@ -212,7 +219,7 @@ class VmController(
                     val active = it is VmState.Booting || it is VmState.Running
                     if (active && !rejected()) VmState.Running(backend, guest) else it
                 }
-            }, ::log, lines, clipboard::fromLinux)
+            }, ::log, run.guestLines, clipboard::fromLinux)
             link = control
             control.start()
             files.start()

@@ -13,7 +13,8 @@ class AudioLink(
     private val connect: (Long) -> LinkStream,
     /** Gets each piece of sound, see [Protocol.AUDIO]. Empty means silence. */
     private val onPcm: (ByteArray) -> Unit,
-    log: (String) -> Unit,
+    /** For the whole run of the VM. */
+    private val lines: SoundLines,
     /** Whether a program in Linux listens for a microphone. False again when the connection ends. */
     private val onListening: (Boolean) -> Unit = {},
 ) {
@@ -26,13 +27,14 @@ class AudioLink(
     @Volatile
     private var connected = false
 
-    /** Only used on [worker]. */
-    private val lines = SoundLines(log)
     private val mic = ArrayBlockingQueue<ByteArray>(MIC_PIECES)
 
     private val worker = thread(start = false, name = "audio-link", isDaemon = true) { run() }
 
-    fun start() = worker.start()
+    fun start() {
+        lines.begin()
+        worker.start()
+    }
 
     /**
      * Takes at most 20 ms for Linux's microphone, see [Protocol.MIC]. Never waits: if the guest does not keep up,

@@ -65,4 +65,30 @@ class SoundLinesTest {
         fail("two")
         assertEquals(listOf("sound is connected", "no sound: one", "sound is connected", "no sound: two"), log)
     }
+
+    @Test
+    fun aGuestThatKeepsReconnectingDoesNotFillTheLog() {
+        repeat(20) {
+            // Another boot does not begin a new count.
+            if (it % 3 == 0) lines.begin()
+            lines.connected()
+            time += 1000
+            fail("the guest closed it")
+            time += 60_000
+            fail("nobody there")
+        }
+        val round = listOf("sound is connected", "no sound: the guest closed it", "no sound: nobody there")
+        val more = "Linux keeps losing the sound's connection; further lines of this kind are left out"
+        assertEquals(List(5) { round }.flatten().dropLast(1) + more, log)
+    }
+
+    @Test
+    fun onlyLostConnectionsCount() {
+        repeat(20) {
+            fail("problem $it")
+            time += 30_000
+        }
+        lines.connected()
+        assertEquals(List(20) { "no sound: problem $it" } + "sound is connected", log)
+    }
 }
