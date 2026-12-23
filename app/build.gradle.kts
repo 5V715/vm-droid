@@ -12,6 +12,24 @@ val releaseKeyNames = listOf("VMDROID_KEYSTORE", "VMDROID_KEYSTORE_PASSWORD", "V
 val releaseKey = if (unsignedRelease) emptyMap() else releaseKeyNames.associateWith { providers.environmentVariable(it).orNull.orEmpty() }
 val missingReleaseKeyNames = releaseKey.filterValues { it.isEmpty() }.keys.toList()
 
+// The commit the APK is built from, for the first line of the app's Log. "+" says that tracked files differ from it.
+// "unknown" without git, or outside a checkout: a repository further up must not count.
+fun git(vararg arguments: String): String? = runCatching {
+    val run = providers.exec {
+        workingDir = rootDir
+        commandLine("git", "--no-optional-locks", *arguments)
+        isIgnoreExitValue = true
+    }
+    run.standardOutput.asText.get().trim().takeIf { run.result.get().exitValue == 0 }
+}.getOrNull()
+
+fun buildCommit(): String {
+    if (!rootDir.resolve(".git").exists()) return "unknown"
+    val commit = git("rev-parse", "--short=7", "HEAD")?.take(7) ?: return "unknown"
+    val changes = git("status", "--porcelain", "--untracked-files=no") ?: return "unknown"
+    return if (changes.isEmpty()) commit else "$commit+"
+}
+
 android {
     namespace = "dev.silas.vmdroid"
     compileSdk = 36
@@ -22,6 +40,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "COMMIT", "\"${buildCommit()}\"")
         ndk {
             abiFilters += "arm64-v8a"
         }
@@ -81,6 +100,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {

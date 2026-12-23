@@ -33,6 +33,7 @@ import dev.silas.vmdroid.MainActivity
 import dev.silas.vmdroid.input.KeyCodes
 import dev.silas.vmdroid.vm.GraphicsChoice
 import dev.silas.vmdroid.vm.SettingsStore
+import dev.silas.vmdroid.vm.THIS_BUILD
 import dev.silas.vmdroid.vm.VmState
 import dev.silas.vmdroid.vmDroid
 
@@ -70,6 +71,7 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
         }
         SharedFolder(activity, settings.sharedFolder, off)
         if (activity.ui.installed) Reinstall(activity, off)
+        Text("Version: $THIS_BUILD", style = MaterialTheme.typography.bodySmall)
     }
 }
 

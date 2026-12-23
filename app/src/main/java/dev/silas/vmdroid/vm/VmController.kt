@@ -122,6 +122,7 @@ class VmController(
             clipboard.start()
         }
         mutableLog.value = emptyList()
+        log(THIS_BUILD)
         log(DEVICE)
         val run = RunLines(::log)
         thread(name = "vm") {
