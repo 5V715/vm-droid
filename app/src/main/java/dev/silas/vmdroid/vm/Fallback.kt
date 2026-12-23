@@ -14,7 +14,11 @@ enum class GraphicsChoice(val label: String, val detail: String, val backends: L
 }
 
 /** How one run of the VM went. [secondsUp] counts from the moment Linux answered. */
-data class Outcome(val answered: Boolean, val accelerated: Boolean, val clean: Boolean, val secondsUp: Long) {
+data class Outcome(
+    val answered: Boolean, val accelerated: Boolean, val clean: Boolean, val secondsUp: Long,
+    /** Linux was shut down or restarted from inside, see [BootEnd.byLinux]. */
+    val byLinux: Boolean = false,
+) {
     companion object {
         val NOT_ANSWERED = Outcome(answered = false, accelerated = false, clean = false, secondsUp = 0)
     }

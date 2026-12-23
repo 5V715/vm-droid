@@ -27,6 +27,7 @@ class StartSequenceTest {
     private val ways = mutableListOf<DiskOpen>()
     private var stopped = false
     private var opened = 0
+    private var time = 0L
     private var onOpened: () -> Unit = {}
     private lateinit var keys: StartKeys
 
@@ -42,7 +43,7 @@ class StartSequenceTest {
                 opened++
                 onOpened()
             },
-            onBroken = broken::add, stopped = { stopped }, log = {},
+            onBroken = broken::add, stopped = { stopped }, log = {}, now = { time },
         )
         val left = results.toMutableList()
         val problem = sequence.run { backend ->
@@ -133,28 +134,66 @@ class StartSequenceTest {
         assertEquals(1, booted.size)
     }
 
+    /** The guest is not asked: it could keep silent for ever. */
     @Test
-    fun keysAreClearedOnceLinuxWasUpForTheTrial() {
+    fun keysAreCleared60SecondsAfterTheDiskOpened() {
+        time = 500_000
         assertNull(
             run(DiskOpen.Unlock(key), DiskResult.Opened) { sequence ->
-                sequence.up(59)
+                sequence.tick()
+                time += 59_999
+                sequence.tick()
                 assertFalse(keys.cleared)
-                sequence.up(60)
+                time += 1
+                sequence.tick()
                 assertTrue(keys.cleared)
-                good.copy(secondsUp = 60)
+                assertArrayEquals(ByteArray(64), key)
+                good.copy(secondsUp = 40)
             },
         )
     }
 
+    /** Automatic may need several boots, and each needs the key until its own trial is over. */
+    @Test
+    fun theTimeStartsAnewWithEachBootThatOpensTheDisk() {
+        val outcomes = mutableListOf(good.copy(clean = false), good)
+        assertNull(
+            run(DiskOpen.Unlock(key), DiskResult.Opened, DiskResult.Opened) { sequence ->
+                sequence.tick()
+                assertFalse(keys.cleared)
+                time += 50_000
+                sequence.tick()
+                assertFalse(keys.cleared)
+                outcomes.removeAt(0)
+            },
+        )
+        assertEquals(2, booted.size)
+    }
+
     @Test
     fun nothingIsBootedWithoutKeys() {
-        // Can't happen while Fallback and the trial agree, but a boot without keys could only fail.
         val problem = run(DiskOpen.Unlock(key), DiskResult.Opened) { sequence ->
-            sequence.up(60)
-            good.copy(clean = false, secondsUp = 59)
+            time += 60_000
+            sequence.tick()
+            // The desktop took a while to come up, so Linux itself was not up for that long.
+            good.copy(clean = false, secondsUp = 40)
         }
-        assertEquals("Linux stopped. Starting it again needs the fingerprint again.", problem)
+        assertEquals("Linux stopped. Tap Start to unlock and start it again.", problem)
         assertEquals(1, booted.size)
+        assertEquals("the next start leaves it out", GpuBackend.entries.take(1), broken)
+    }
+
+    /** A restart from inside Linux needs the person again, also while the keys are still there. */
+    @Test
+    fun aBootThatLinuxEndedItselfIsNeverFollowedByAnother() {
+        assertNull(run(DiskOpen.Unlock(key), DiskResult.Opened) { good.copy(byLinux = true) })
+        assertNull(run(DiskOpen.Unlock(key), DiskResult.Opened) { good.copy(accelerated = false, byLinux = true) })
+        assertEquals(
+            "The VM stopped before Linux was up. See the log.",
+            run(DiskOpen.Unlock(key), DiskResult.Opened) { Outcome.NOT_ANSWERED.copy(clean = true, byLinux = true) },
+        )
+        assertEquals(3, booted.size)
+        assertEquals("and says nothing about the GPU mode", emptyList<GpuBackend>(), broken)
     }
 
     @Test

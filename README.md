@@ -105,7 +105,8 @@ session is valid.
 In Linux: right-click the desktop for the menu, Super+Space for all apps, Super+Enter for a terminal.
 The user is `glass`, with `sudo` and no password. The name comes from glass-vm.
 
-Shut Linux down with **Shut down** in the app or its notification, see [Known issues](#known-issues).
+Shut Linux down with **Shut down** in the app or its notification, or from inside Linux. A restart from
+inside Linux also ends the VM: tap **Start** and confirm on the phone to start it again.
 
 ## Toolbar
 
@@ -271,15 +272,17 @@ Install only APKs that you built or got from this repository's builds.
 - sound, with picture and sound sent as separate streams;
 - the clipboard;
 - the microphone, including that the phone opens no audio output for it;
+- shutting down and restarting from inside Linux;
 - real encode times.
 
 ## Known issues
 
-- **Linux does not turn the VM off by itself.** Seen on the Pixel 9a: after **Shut down** in the app,
-  Linux reaches "Power down", but the VM does not exit, and the app turns it off after waiting 30
-  seconds. The Log then says *Linux did not shut down in time, turning it off*. We expect *Shut down*
-  inside Linux to leave the VM on for the same reason; this has not been observed. If you used it, tap
-  **Shut down** in the app. This is to be fixed before the first milestone is closed.
+- **Android may not notice that Linux has powered off.** Seen on the Pixel 9a: Linux reached "Power down", but
+  the VM's process did not exit, and the app waited 30 seconds before it turned the VM off. Now the app
+  takes the kernel's last line on the console ("reboot: Power down", "Restarting system" or "System halted")
+  as the end, gives the process 2 seconds to exit and then ends it. By then Linux has written everything
+  to its disk. This is not tried on a phone yet. A Linux that hangs before that line still gets 30 seconds.
+  Why the process does not exit is not known.
 
 ## If it doesn't work
 

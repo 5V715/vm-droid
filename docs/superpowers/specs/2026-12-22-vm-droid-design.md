@@ -130,8 +130,10 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - **One fingerprint per start, not per boot.** glass-vm's Automatic graphics mode may boot the VM
   several times in a row (it tries GPU modes and restarts one that crashes in its first 60 seconds).
   The app keeps the unwrapped key in memory, never on storage, for that start sequence only, and
-  overwrites it once a mode has run for 60 seconds or the start has failed. Any later boot, including
-  a reboot from inside Linux, needs the fingerprint again. Automatic may end in software rendering as
+  overwrites it 60 seconds after the guest reported the disk open, or when the start has failed. The clock
+  does not depend on anything that the guest says later, and starts anew with each boot of that sequence
+  that opens the disk; a boot that has not opened its disk yet keeps the key until it ends. Any later boot
+  needs the person again, and so does a reboot from inside Linux at any time, also in the first 60 seconds. Automatic may end in software rendering as
   in glass-vm: allowed, but always shown.
 - **Recovery key:** at install the app also generates a recovery key (160 bits, shown once as groups
   of letters and digits, with the advice to store it in a password manager). It is a second LUKS key
@@ -141,6 +143,10 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   the guest replaces the old disk key slot. If none is usable (sensor broken, nothing enrolled), the
   recovery key unlocks that one start only and has to be typed again next time. This is the single
   exception to "no start without the fingerprint". Approved by Silas on 22 December 2026.
+- **When the VM is off:** when its process exits, or 2 seconds after the kernel's last line on the console
+  (`reboot: Power down`, `reboot: Restarting system` or `reboot: System halted`), whether or not the app asked
+  for it. Android does not notice the end on every phone. A guest that forges the line only ends its own VM. A
+  guest that was asked to shut down and hangs before that line is turned off after 30 seconds.
 - Discard requests pass through LUKS (`allow-discards`) so the data disk file stays sparse. That
   reveals which blocks are unused; accepted.
 - No swap in the guest. Android backup of the app's data is turned off.

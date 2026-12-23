@@ -34,8 +34,7 @@ browser on the same Wi-Fi.
 18. [ ] Tap Disconnect. The browser goes back to the login, and the app says "No browser is logged in."
 19. [ ] Log in again, then tap Shut down (or use the notification). "Shutting down", then "Linux is off" without an error. The
         notification is gone and the address no longer answers.
-        Known issue until it is fixed: "Shutting down" lasts 30 s, and the Log says "Linux did not shut down in time,
-        turning it off".
+        "Shutting down" lasts a few seconds, not 30, and the Log does not say "Linux did not shut down in time".
 20. [ ] Start again: the fingerprint, no recovery key, no install. Files made before are still there.
 21. [ ] Cancel the fingerprint prompt: "Not confirmed.", and Start works again.
 22. [ ] While Linux runs, swipe the app away from the recent apps, then open it: it still shows the running Linux.
@@ -62,6 +61,17 @@ browser on the same Wi-Fi.
 - [ ] The guest gets the disk key over vsock (port 7003, only from the phone itself): the first start installs, the next one unlocks. CI uses a serial port in place of vsock.
 - [ ] The VM starts with a read-only system disk and a second read-write disk, and Linux sees them as /dev/vda and /dev/vdb in that order (`lsblk -o NAME,RO,SIZE`).
 - [ ] Shut down and Force off end the VM at once while it installs.
+- [ ] Power off from inside Linux (`sudo poweroff`): within a few seconds the app says "Linux is off" without an error, the
+      notification is gone, the address no longer answers, and the Log has "Linux powered off".
+- [ ] Restart from inside Linux (`sudo reboot`), once in the first 60 s after the desktop came up and once later: both times
+      the app ends at "Linux is off", the Log has "Linux restarted. …", and Start asks for the fingerprint.
+- [ ] To find out why the VM's process does not exit by itself: set Graphics to Software, start, and shut down once. In the Log,
+      "VM stopped: shut down" before "reboot: Power down" is 2 s old means that it exits in Software, so the GPU device is
+      what keeps it. Note the `system:` lines after the end, too, for Software and for the usual mode.
+- [ ] A crash in the first 60 s after the disk opened does not ask for the fingerprint, a later one does. With Graphics on
+      Automatic, after "Try failed GPU modes again": the Log shows several "starting with …" lines after a single prompt. To
+      force a crash later, run `adb shell run-as dev.silas.vmdroid pkill crosvm` more than a minute after the
+      desktop came up: Linux is off, and Start asks for the fingerprint.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".
 - [ ] The web server starts on the phone and a browser on the same network gets the page over HTTPS (Ktor, Netty and the certificate are only tested on a desktop JVM).
@@ -101,8 +111,8 @@ browser on the same Wi-Fi.
 - [ ] USB tethering, with the phone's Wi-Fi still connected: log in on the address of the USB network. The desktop appears, and the app's
       Log has "Network interfaces: …" and "Stream address offered: …" lines with that address.
 - [ ] The mobile-data address does not answer. With Wi-Fi and mobile data on, find it with `adb shell ip -br addr` (an
-      `rmnet…` or `ccmni…` interface) and run `adb shell "nc -w 5 <that address> 8443 </dev/null; echo ended"`: it ends at
-      once. With the Wi-Fi address it waits for the 5 seconds. The same with a VPN's address (`tun0`), if there is one.
+      `rmnet…` or `ccmni…` interface) and run `adb shell curl -k -m 5 https://<that address>:8443/`: it fails at once. With the
+      Wi-Fi address it prints the page. The same with a VPN's address (`tun0`), if there is one: it must fail.
 - [ ] With Wi-Fi, hotspot and USB tethering off and mobile data on, the app says "There is no local network to log in from."
       and lists no address.
 - [ ] While a browser is connected, the Log's "Stream address offered: …" lines name only local addresses. For mobile data, a

@@ -20,7 +20,12 @@ class StartSequence(
     private val onBroken: (GpuBackend) -> Unit,
     private val stopped: () -> Boolean,
     private val log: (String) -> Unit,
+    /** Milliseconds of a clock that never goes back. */
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
+    /** When the guest last opened the disk. Null before. */
+    private var openedAt: Long? = null
+
     /**
      * Calls [boot], which runs the VM until it ends, for one GPU mode after the other. Returns why
      * the VM is off, or null if nothing is wrong. The keys are cleared afterwards in every case.
@@ -46,6 +51,9 @@ class StartSequence(
                 Outcome.NOT_ANSWERED
             }
             if (stopped()) return null
+            // Never followed by another boot, not even while the keys are still there: a restart from inside Linux
+            // needs the person again. It says nothing about the GPU mode either.
+            if (outcome.byLinux) return if (outcome.answered) null else NOT_UP
 
             val broken = Fallback.isBroken(backend, outcome)
             // An exception comes from the app or Android, and says nothing about the GPU mode.
@@ -54,13 +62,13 @@ class StartSequence(
             if (next == null) {
                 return when {
                     failure != null -> failure
-                    !outcome.answered -> "The VM stopped before Linux was up. See the log."
+                    !outcome.answered -> NOT_UP
                     broken && !outcome.accelerated -> "No GPU mode worked. See the log."
                     broken -> "The GPU mode \"${backend.label}\" crashed. The next start tries another one."
                     else -> null
                 }
             }
-            if (keys.cleared) return "Linux stopped. Starting it again needs the fingerprint again."
+            if (keys.cleared) return "Linux stopped. Tap Start to unlock and start it again."
             log("${backend.label} does not work here, trying ${next.label}")
             backend = next
         }
@@ -85,6 +93,7 @@ class StartSequence(
             }
             DiskResult.Opened -> Unit
         }
+        openedAt = now()
         // Before the key is stored: a disk that is not known as installed could be formatted.
         if (how is DiskOpen.Install) {
             try {
@@ -101,8 +110,16 @@ class StartSequence(
         return true
     }
 
-    /** Linux has been up for [seconds]. After the trial the VM is not restarted unasked, so the keys can go. */
-    fun up(seconds: Long) {
-        if (!keys.cleared && seconds >= Fallback.TRIAL_SECONDS) keys.clear()
+    /**
+     * To be called again and again while the VM runs. Clears the keys a fixed time after this boot has opened the
+     * disk, whatever the guest says or does not say since. A VM that ends later is not started again unasked.
+     */
+    fun tick() {
+        val opened = openedAt ?: return
+        if (!keys.cleared && now() - opened >= Fallback.TRIAL_SECONDS * 1_000) keys.clear()
+    }
+
+    private companion object {
+        const val NOT_UP = "The VM stopped before Linux was up. See the log."
     }
 }

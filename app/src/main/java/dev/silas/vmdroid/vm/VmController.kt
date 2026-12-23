@@ -168,6 +168,7 @@ class VmController(
             ),
             ::log,
         )
+        val end = BootEnd()
         var control: ControlLink? = null
         val audio = AudioLink(
             { guestInfo.get() != null && !rejected() }, { VsockStream(running.connect(it)) }, { onSound(it) }, ::log, mic::linuxListens,
@@ -176,10 +177,10 @@ class VmController(
         val collectors = mutableListOf<CancellableInput>()
         try {
             // Both streams must be drained, or the VM blocks when their pipes are full.
-            collect("console", running.consoleOutput(), collectors)
+            collect("console", running.consoleOutput(), collectors, end::console)
             collect("crosvm", running.logOutput(), collectors)
             // Nothing else in the guest runs before that. A guest without its disk needs no shutdown.
-            if (!openDisk(running, backend, keys, sequence)) return Outcome.NOT_ANSWERED
+            if (!openDisk(running, end, backend, keys, sequence)) return Outcome.NOT_ANSWERED.copy(byLinux = end.byLinux)
             control = ControlLink(running::connect, { guest ->
                 if (guest != null) {
                     // The time first: the other threads take a guest's presence to mean that it is set.
@@ -203,26 +204,36 @@ class VmController(
             files.start()
             audioLink = audio
             audio.start()
-            while (running.isRunning && !stopRequested && !rejected()) {
-                sequence.up(secondsUp())
+            var step: BootEnd.Step
+            while (true) {
+                step = end.step(running.isRunning, stopRequested || rejected(), forceOff)
+                when (step) {
+                    BootEnd.Step.RUN, BootEnd.Step.WAIT -> Unit
+                    // Cutting the power can damage the file system. So a guest that is still booting or
+                    // reconnecting gets the time too.
+                    BootEnd.Step.ASK -> control.send(Protocol.SHUTDOWN)
+                    BootEnd.Step.EXITED, BootEnd.Step.LINUX_ENDED -> break
+                    BootEnd.Step.FORCED -> {
+                        log("turned off")
+                        break
+                    }
+                    BootEnd.Step.TIMED_OUT -> {
+                        log("Linux did not shut down in time, turning it off")
+                        break
+                    }
+                }
+                sequence.tick()
                 Thread.sleep(POLL_MS)
             }
-            if (stopRequested || rejected()) {
-                // Cutting the power can damage the file system. So a guest that is still booting or
-                // reconnecting gets the time too, and the request is repeated until it arrives.
-                val deadline = System.nanoTime() + SHUTDOWN_TIMEOUT_NS
-                while (running.isRunning && !forceOff && System.nanoTime() < deadline) {
-                    control.send(Protocol.SHUTDOWN)
-                    Thread.sleep(POLL_MS)
-                }
-                if (running.isRunning) log(if (forceOff) "turned off" else "Linux did not shut down in time, turning it off")
-            }
+            val clean = end.isClean(step, running::endedCleanly)
+            if (end.byLinux) end.linux?.let { log(it.words) }
             val up = guestInfo.get()
             return Outcome(
                 answered = up != null,
                 accelerated = up?.accelerated == true,
-                clean = running.isRunning || running.endedCleanly(),
+                clean = clean,
                 secondsUp = secondsUp(),
+                byLinux = end.byLinux,
             )
         } finally {
             link = null
@@ -236,10 +247,13 @@ class VmController(
     }
 
     /** Returns whether the disk is open, see [StartSequence.diskIsOpen]. */
-    private fun openDisk(running: RunningVm, backend: GpuBackend, keys: StartKeys, sequence: StartSequence): Boolean {
+    private fun openDisk(
+        running: RunningVm, end: BootEnd, backend: GpuBackend, keys: StartKeys, sequence: StartSequence,
+    ): Boolean {
         val how = keys.open
         val link = DiskLink({ port -> running.connect(port).also { showOpening(backend, null) } }, ::log)
-        val result = link.open(how, dataDisk.installed, { running.isRunning && !stopRequested }) { showOpening(backend, it) }
+        val alive = { running.isRunning && !stopRequested && end.linux == null }
+        val result = link.open(how, dataDisk.installed, alive) { showOpening(backend, it) }
         if (!sequence.diskIsOpen(how, result)) return false
         // The desktop takes a while to come up, and "100 %" would look stuck.
         mutableState.update { if (it is VmState.Opening) VmState.Booting(backend) else it }
@@ -282,12 +296,15 @@ class VmController(
     }
 
     /** AVF keeps the writing ends of these pipes open in this process, so they never end by themselves. */
-    private fun collect(name: String, stream: FileInputStream, collectors: MutableList<CancellableInput>) {
+    private fun collect(
+        name: String, stream: FileInputStream, collectors: MutableList<CancellableInput>, onLine: (String) -> Unit = {},
+    ) {
         val input = CancellableInput(stream.fd).also { collectors += it }
         thread(name = "vm-$name", isDaemon = true) {
             runCatching {
                 input.bufferedReader().forEachLine { line ->
                     val clean = line.replace(ANSI, "").filter { it >= ' ' || it == '\t' }.trimEnd()
+                    onLine(clean)
                     if (clean.isNotEmpty() && "cpufreq" !in clean) log("$name: ${clean.take(500)}")
                 }
             }
@@ -310,7 +327,6 @@ class VmController(
         const val SYSTEM_LOG_DELAY_MS = 1000L
         val DEVICE = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.DISPLAY}, " +
             "${Os.sysconf(OsConstants._SC_PAGESIZE) / 1024} KB pages"
-        const val SHUTDOWN_TIMEOUT_NS = 30_000_000_000L
         const val LOG_LINES = 5000
         val ANSI = Regex("\u001b\\[[0-9;?]*[A-Za-z]")
     }
