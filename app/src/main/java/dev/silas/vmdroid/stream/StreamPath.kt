@@ -39,13 +39,17 @@ internal class StreamPath(private val now: () -> Long, private val interfaces: (
         return line
     }
 
-    private fun describe(pair: SelectedPair, all: List<Addresses.Interface>) =
-        listOfNotNull("Stream path:", phone(pair, all), pair.protocol?.lowercase(), "to", browser(pair.remoteAddress, all)).joinToString(" ")
+    private fun describe(pair: SelectedPair, all: List<Addresses.Interface>): String {
+        // Through a VPN, for one, an address like those on the Wi-Fi is another browser's.
+        val elsewhere = !Addresses.isLocal(pair.localAddress.orEmpty(), all)
+        val browser = if (elsewhere) ELSEWHERE else browser(pair.remoteAddress, all)
+        return listOfNotNull("Stream path:", phone(pair, elsewhere, all), pair.protocol?.lowercase(), "to", browser).joinToString(" ")
+    }
 
-    private fun phone(pair: SelectedPair, all: List<Addresses.Interface>): String {
+    private fun phone(pair: SelectedPair, elsewhere: Boolean, all: List<Addresses.Interface>): String {
         val address = pair.localAddress.orEmpty()
         val name = Addresses.interfaceOf(address, all) ?: return "unknown interface"
-        if (Addresses.hiding(address, all) != null) return "$name (address not shown)"
+        if (elsewhere || Addresses.hiding(address, all) != null) return "$name (address not shown)"
         val host = if (':' in address) "[$address]" else address
         return "$name $host${pair.localPort?.let { ":$it" }.orEmpty()}"
     }
@@ -55,9 +59,10 @@ internal class StreamPath(private val now: () -> Long, private val interfaces: (
      * use the microphone. That must not look like a browser in another network.
      */
     private fun browser(address: String?, all: List<Addresses.Interface>) =
-        if (address.isNullOrEmpty()) "a browser that hides its address" else Addresses.nameable(address, all) ?: "another network"
+        if (address.isNullOrEmpty()) "a browser that hides its address" else Addresses.nameable(address, all) ?: ELSEWHERE
 
     private companion object {
+        const val ELSEWHERE = "another network"
         const val PAUSE_MS = 5_000L
 
         /** So many changes in this time are no longer a path that settles. */

@@ -48,9 +48,21 @@ class StreamPathTest {
     @Test
     fun anAddressOfThePhoneThatIsNotLocalIsNeverPrinted() {
         assertEquals("Stream path: rmnet_data0 (address not shown) udp to another network", line(pair("100.64.0.9", "100.64.0.1")))
-        assertEquals("Stream path: tun0 (address not shown) udp to 192.168.1.20", line(pair("10.8.0.2", "192.168.1.20")))
-        assertEquals("Stream path: unknown interface udp to 192.168.1.20", line(pair("203.0.113.4", "192.168.1.20")))
+        assertEquals("Stream path: unknown interface udp to another network", line(pair("203.0.113.4", "192.168.1.20")))
         assertEquals("Stream path: ap0 (address not shown) udp to another network", line(pair("fe80::1", "fe80::2")))
+    }
+
+    /** Then it is not the browser on the Wi-Fi that happens to have the same address. */
+    @Test
+    fun overAnInterfaceThatIsNotLocalEveryBrowserIsInAnotherNetwork() {
+        for (address in listOf("192.168.1.20", "10.8.0.7", "", null)) {
+            assertEquals("Stream path: tun0 (address not shown) udp to another network", line(pair("10.8.0.2", address)))
+            assertEquals("Stream path: unknown interface udp to another network", line(pair("203.0.113.4", address)))
+        }
+        // The address of an interface that is not local too.
+        val both = local + network("tun1", 24, "192.168.1.5")
+        val line = StreamPath({ clock }) { both }.update(wifi)
+        assertEquals("Stream path: wlan0 (address not shown) udp to another network", line)
     }
 
     @Test
@@ -80,7 +92,7 @@ class StreamPathTest {
     @Test
     fun whatIsMissingIsLeftOut() {
         assertEquals("Stream path: ncm0 10.202.95.96 to 10.202.95.12", line(pair("10.202.95.96", "10.202.95.12", null, null)))
-        assertEquals("Stream path: unknown interface udp to 10.202.95.12", line(pair(null, "10.202.95.12")))
+        assertEquals("Stream path: unknown interface udp to another network", line(pair(null, "10.202.95.12")))
     }
 
     /** What is said when each second has the pair that [at] gives. */
