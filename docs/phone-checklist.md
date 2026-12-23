@@ -71,7 +71,8 @@ browser on the same Wi-Fi.
 - [ ] The VM starts with a read-only system disk and a second read-write disk, and Linux sees them as /dev/vda and /dev/vdb in that order (`lsblk -o NAME,RO,SIZE`).
 - [ ] Shut down and Force off end the VM at once while it installs.
 - [ ] Power off from inside Linux (`sudo poweroff`): within a few seconds the app says "Linux is off" without an error, the
-      notification is gone, the address no longer answers, and the Log has "Linux powered off".
+      notification is gone, the address no longer answers, and the Log has "Linux powered off". If the app does not
+      notice it, note the last "console: …" line in the Log.
 - [ ] Restart from inside Linux (`sudo reboot`), once in the first 60 s after the desktop came up and once later: both times
       the app ends at "Linux is off", the Log has "Linux restarted. …", and Start asks for the fingerprint.
 - [ ] To find out why the VM's process does not exit by itself: set Graphics to Software, start, and shut down once. If the

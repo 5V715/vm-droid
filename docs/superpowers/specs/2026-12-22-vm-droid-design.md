@@ -162,8 +162,9 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   exception to "no start without the fingerprint". Approved by Silas on 22 December 2026.
 - **When the VM is off:** when its process exits, or 2 seconds after the kernel's last line on the console
   (`reboot: Power down`, `reboot: Restarting system` or `reboot: System halted`), whether or not the app asked
-  for it. Android does not notice the end on every phone. A guest that forges the line only ends its own VM. A
-  guest that was asked to shut down and hangs before that line is turned off after 30 seconds.
+  for it. Android does not notice the end on every phone. Any program in Linux can forge the line; the only
+  effect is that this VM ends. A guest that was asked to shut down and hangs before that line is turned off
+  after 30 seconds.
 - Discard requests pass through LUKS (`allow-discards`) so the data disk file stays sparse. That
   reveals which blocks are unused; accepted.
 - No swap in the guest. Android's backup and its transfer to another phone exclude all of the app's data.

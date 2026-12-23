@@ -1,6 +1,10 @@
 package dev.silas.vmdroid.link
 
-private val ANSI = Regex("\u001b\\[[0-9;?]*[A-Za-z]")
+/**
+ * What a terminal takes as a command: `ESC [` with parameters and one letter or sign, such as a colour, and `ESC ]`
+ * with a text up to BEL or `ESC \`, such as a window title. Both only up to a length that real ones do not reach.
+ */
+private val ANSI = Regex("\u001b\\[[0-?]{0,64}[ -/]{0,8}[@-~]|\u001b\\][^\u0007\u001b]{0,1024}(?:\u0007|\u001b\\\\)")
 
 /** Besides letters and signs these can break a line, hide a part of it or turn its direction round. */
 private val INVISIBLE = setOf(

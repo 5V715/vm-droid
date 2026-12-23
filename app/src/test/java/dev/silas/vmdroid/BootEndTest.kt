@@ -26,12 +26,40 @@ class BootEndTest {
         assertEquals("with the caller", LinuxEnd.POWER_OFF, LinuxEnd.from("[  123.456789][    T1] reboot: Power down"))
     }
 
+    private val phrases = mapOf(
+        "Power down" to LinuxEnd.POWER_OFF, "Restarting system" to LinuxEnd.RESTART, "System halted" to LinuxEnd.HALT,
+    )
+
+    /** Programs may leave a line unfinished before the kernel prints its last one. */
     @Test
-    fun onlyAWholeLineCounts() {
+    fun theLineCountsWhateverIsBeforeIt() {
+        val reset = "\u001b[!p\u001b]104\u0007\u001b[?7h"
+        for ((phrase, end) in phrases) {
+            for (line in listOf(
+                "[  123.456789] reboot: $phrase", "[  123.456789] reboot: $phrase\r", "[    1.234567][    T1] reboot: $phrase",
+                "vm-droid login: [  123.456789] reboot: $phrase", "$reset[  123.456789] reboot: $phrase",
+                "x\r[  123.456789] reboot: $phrase", "\r[  123.456789] reboot: $phrase", "\u001b[0m[  123.456789] reboot: $phrase",
+            )) {
+                assertEquals(line, end, LinuxEnd.from(line))
+                assertEquals(line, end, BootEnd().also { it.console(ConsoleLine(line)) }.linux)
+            }
+        }
+    }
+
+    @Test
+    fun otherLinesWithTheWordsDoNotCount() {
+        for (phrase in phrases.keys) {
+            for (line in listOf(
+                "reboot: $phrase", "[123] reboot: $phrase", "[  123.456789] $phrase", "[  123.456789] x: reboot: $phrase",
+                "[  123.456789] reboot: $phrase now", "[  123.456789] reboot: $phrase\rx", "[  123.456789] reboot: ${phrase.lowercase()}",
+            )) {
+                assertNull(line, LinuxEnd.from(line))
+            }
+            end.console(ConsoleLine("[  123.456789] reboot: $phrase", isCut = true))
+            assertNull("cut", end.linux)
+        }
         for (line in listOf(
-            "", "reboot: Power down", "echo [  123.456789] reboot: Power down", "[  123.456789] reboot: Power down now",
-            " [  123.456789] reboot: Power down", "[  123.456789] x: reboot: Power down", "[  123.456789]  reboot: Power down",
-            "[  123.456789] Power down", "[123] reboot: Power down", "[  123.456789] reboot: power down",
+            "", "[  123.456789] reboot: Power off not available: System halted instead", "Power off not available: System halted instead",
             "[  123.456789] systemd-shutdown[1]: Powering off.", "[  123.456789] reboot: Restarting systemd",
         )) {
             assertNull(line, LinuxEnd.from(line))
@@ -122,29 +150,6 @@ class BootEndTest {
         console("[   13.345678] reboot: Restarting system")
         time += 500
         assertEquals(Step.LINUX_ENDED, step())
-        assertEquals(LinuxEnd.POWER_OFF, end.linux)
-    }
-
-    /** A program's output has a prefix in front, but it can go back to the start of the line. */
-    @Test
-    fun aLineWithACarriageReturnInsideDoesNotCount() {
-        for (start in listOf("glassvm-session[412]: x\r", "x\r", "\r")) console("$start[   12.345678] reboot: Power down")
-        console("[   12.345678] reboot: Power down\rx")
-        assertNull(end.linux)
-    }
-
-    @Test
-    fun aLineThatWasCutDoesNotCount() {
-        end.console(ConsoleLine("[   12.345678] reboot: Power down", isCut = true))
-        assertNull(end.linux)
-        console("[   12.345678] reboot: Restarting system with command '" + "x".repeat(440) + "'" + "y".repeat(60))
-        assertNull("nor one that would match if it were cut later", end.linux)
-    }
-
-    /** Programs may leave these before the kernel's line, without a line break. */
-    @Test
-    fun coloursDoNotHideTheLine() {
-        console("\u001b[0m[   12.345678] reboot: Power down")
         assertEquals(LinuxEnd.POWER_OFF, end.linux)
     }
 }

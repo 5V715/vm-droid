@@ -12,7 +12,7 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.SequenceInputStream
 
-/** The guest is not trusted: what it prints must neither fill the app's memory nor pass for the kernel's last line. */
+/** The guest is not trusted: what it prints must not fill the app's memory. */
 class ConsoleLinesTest {
     private val powerOff = "[   12.345678] reboot: Power down"
 
@@ -78,11 +78,11 @@ class ConsoleLinesTest {
     }
 
     @Test
-    fun onlyTheKernelsOwnLineEndsTheBoot() {
+    fun theKernelsLastLineIsFoundAmongTheOthers() {
         assertEquals(LinuxEnd.POWER_OFF, end("something\r\n$powerOff\r\n"))
         assertEquals(LinuxEnd.POWER_OFF, end("$powerOff\n"))
-        assertNull(end("glassvm-session[412]: x\r$powerOff\r\n"))
-        assertNull(end("glassvm-session[412]: x\r$powerOff\rx\n"))
+        assertEquals(LinuxEnd.POWER_OFF, end("Debian GNU/Linux 13 vm-droid ttyS0\r\n\r\nvm-droid login: $powerOff\r\n"))
+        assertNull(end("$powerOff\rx\n"))
         assertNull("cut", end(powerOff + " ".repeat(5_000) + "\n"))
         assertNull("the rest of a cut line", end("x".repeat(4096) + powerOff + "\n"))
         assertEquals("after a cut line", LinuxEnd.POWER_OFF, end("x".repeat(9_000) + "\n$powerOff\n"))
@@ -95,6 +95,10 @@ class ConsoleLinesTest {
         assertEquals("abcdefghij [cut]", ConsoleLine("abcdefghijk").forLog(10))
         assertEquals("ab [cut]", ConsoleLine("ab", isCut = true).forLog(10))
         assertEquals("one line", ConsoleLine("\u001b[31mone\r line\u0000 ").forLog(10))
+        assertEquals("a login:", ConsoleLine("a login: \u001b[!p\u001b]104\u0007\u001b[?7h\u001b[1G\u001b[0J").forLog(20))
+        assertEquals("ab", ConsoleLine("a\u001b]0;title\u001b\\b").forLog(10))
+        assertEquals("an open one hides nothing", "a]0;title", ConsoleLine("a\u001b]0;title").forLog(10))
+        assertEquals("nor one without an end in sight", 10 + " [cut]".length, ConsoleLine("\u001b]" + "x".repeat(4_000) + "\u0007").forLog(10).length)
         assertEquals("nothing to show", "", ConsoleLine("\r\u001b[0m").forLog(10))
     }
 }

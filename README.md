@@ -329,7 +329,8 @@ the Android SDK tools on GitHub's machine. Install only APKs that you built or g
   the VM's process did not exit, and the app waited 30 seconds before it turned the VM off. Now the app
   takes the kernel's last line on the console ("reboot: Power down", "Restarting system" or "System halted")
   as the end, gives the process 2 seconds to exit and then ends it. By then Linux has written everything
-  to its disk. This is not tried on a phone yet. A Linux that hangs before that line still gets 30 seconds.
+  to its disk. This is not tried on a phone yet. Any program in Linux can print such a line too; the only
+  effect is that this VM ends. A Linux that hangs before that line still gets 30 seconds.
   Why the process does not exit is not known.
 
 ## If it doesn't work

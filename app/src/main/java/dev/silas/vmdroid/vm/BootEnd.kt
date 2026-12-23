@@ -1,7 +1,5 @@
 package dev.silas.vmdroid.vm
 
-import dev.silas.vmdroid.link.plainLine
-
 /** How Linux ended, by the last line that its kernel prints on the console. */
 enum class LinuxEnd(internal val words: String) {
     POWER_OFF("Linux powered off"),
@@ -10,16 +8,20 @@ enum class LinuxEnd(internal val words: String) {
     ;
 
     companion object {
-        /** The kernel's time stamp, the caller if it is configured to name it, and nothing before or after. */
-        private val LINE = Regex("""\[ *\d+\.\d{6}](?:\[ *[TC]\d+])? reboot: (Power down|Restarting system(?: with command '.*')?|System halted)""")
+        /** At the end of a line: the kernel's time stamp, the caller if it is configured to name it, and the words. */
+        private val LINE = Regex(
+            // Each ] is escaped: Android's regular expressions are not Java's, and may read a bare one differently.
+            """\[\s*\d+\.\d{6}\](?:\[[^\]]*\])?\s*reboot: (Power down|Restarting system(?: with command '.*')?|System halted)\s*$""",
+        )
 
         /**
-         * Null unless [line] is such a line as a whole, so that other output that contains the words does not count.
+         * Null unless [line] ends with what the kernel prints last.
          *
-         * A guest can still forge it, for example through /dev/kmsg. It gains nothing: all that follows is that
-         * its own VM is turned off, which it can have anyway.
+         * What is before that does not matter, because a login prompt or a terminal reset may be left on the line, and
+         * a power-off that is missed leaves the VM running. So any program in Linux can forge the line, but all that
+         * follows is that its own VM ends.
          */
-        fun from(line: String): LinuxEnd? = when (LINE.matchEntire(line)?.groupValues?.get(1)?.first()) {
+        fun from(line: String): LinuxEnd? = when (LINE.find(line)?.groupValues?.get(1)?.first()) {
             null -> null
             'P' -> POWER_OFF
             'R' -> RESTART
@@ -63,15 +65,10 @@ class BootEnd(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
     /** Whether Linux ended without having been asked: somebody shut it down or restarted it from inside. */
     val byLinux: Boolean get() = linux != null && askedAt == null
 
-    /**
-     * Gets each line of the console. From any one thread.
-     *
-     * Colours and the like before the kernel's text do not matter. But a line that was cut may have gone on, and
-     * in one with a carriage return inside, the kernel's text is only what a program printed over its own prefix.
-     */
+    /** Gets each line of the console, from any one thread. One that was cut does not count: its end is not known. */
     fun console(line: ConsoleLine) {
-        if (linux != null || line.isCut || '\r' in line.text) return
-        val end = LinuxEnd.from(plainLine(line.text, ConsoleLines.MAX_LINE)) ?: return
+        if (linux != null || line.isCut) return
+        val end = LinuxEnd.from(line.text) ?: return
         linuxEndedAt = now()
         linux = end
     }

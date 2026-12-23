@@ -17,7 +17,7 @@ data class ConsoleLine(val text: String, val isCut: Boolean = false) {
  * memory than any other: what is beyond [MAX_LINE] characters is dropped up to the next line feed.
  *
  * Only a line feed ends a line, with or without a carriage return before it. A carriage return alone stays a part
- * of the line: otherwise a program whose output has a prefix could print a line that seems to have none.
+ * of the line.
  */
 class ConsoleLines(input: InputStream) {
     // Has a small buffer of its own, of a fixed size.
