@@ -172,14 +172,31 @@ object Addresses {
         inUrl(address).let { host -> interfaces.firstOrNull { owner -> owner.addresses.any { host(it) == host } }?.name }
 
     /**
-     * [browser], the address of a browser as text, as the log may name it: only if it is in the subnet of an interface
-     * of the local network, by the same rules as [isFromElsewhere] and [hiding]. Otherwise null, also if it is one of
-     * this phone that is not local, or no address at all. Never looks up a name.
+     * What the log may say of [browser], the address of a browser as text that is reached [through] the interface of that
+     * name: the address if it is for private use, otherwise only whose network it is in. Null if it is in no network of
+     * a local interface, by the same rules as [isFromElsewhere] and [hiding], also if it is one of this phone that is
+     * not local, or no address at all. Never looks up a name.
      */
-    fun nameable(browser: String, interfaces: List<Interface>): String? {
+    fun nameable(browser: String, through: String, interfaces: List<Interface>): String? {
         val address = parsed(browser) ?: return null
-        if (isLinkLocalIpv6(address) || interfaces.any { !it.isLocal && address in it.addresses }) return null
-        return host(address).takeIf { interfaces.any { it.isLocal && it.subnets.any { subnet -> address in subnet } } }
+        if (interfaces.any { !it.isLocal && address in it.addresses }) return null
+        val names = interfaces.filter { it.isLocal && it.subnets.any { subnet -> address in subnet } }.map { it.name }
+        val name = when {
+            through in names -> through
+            // Every interface has this network, so another one's says nothing.
+            isLinkLocalIpv6(address) -> null
+            else -> names.firstOrNull()
+        } ?: return null
+        return if (isPrivate(address)) host(address) else "a browser on $name's network"
+    }
+
+    /** Whether [address], as text without brackets, says nothing outside its network, see the other [isPrivate]. */
+    fun isPrivate(address: String): Boolean = parsed(address)?.let(::isPrivate) == true
+
+    /** IPv4 of private networks, link-local and CGNAT, and unique local IPv6, fc00::/7. */
+    private fun isPrivate(address: InetAddress) = when (address) {
+        is Inet4Address -> address.isSiteLocalAddress || address.isLinkLocalAddress || isCgnat(address)
+        else -> address.address[0].toInt() and 0xfe == 0xfc
     }
 
     private fun parsed(address: String): InetAddress? {

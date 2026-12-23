@@ -73,6 +73,52 @@ class StreamPathTest {
         }
     }
 
+    /** With phone and browser in the same network of the Wi-Fi. */
+    private fun wifi(phone: String, browser: String, prefix: Int): String? {
+        val wifi = listOf(network("ncm0", 24, "10.202.95.96"), network("wlan0", prefix, phone))
+        return StreamPath({ clock }) { wifi }.update(pair(phone, browser))
+    }
+
+    @Test
+    fun addressesForPrivateUseArePrinted() {
+        for (net in listOf("10.0.0", "10.255.255", "172.16.0", "172.31.255", "192.168.0", "192.168.255", "169.254.7", "100.64.0", "100.127.255")) {
+            assertEquals("Stream path: wlan0 $net.5:50801 udp to $net.20", wifi("$net.5", "$net.20", 24))
+        }
+        for (net in listOf("fc00::", "fdff:1:2:3::")) {
+            assertEquals("Stream path: wlan0 [${net}5]:50801 udp to [${net}20]", wifi("${net}5", "${net}20", 64))
+        }
+    }
+
+    @Test
+    fun publicAddressesAreNotPrinted() {
+        val nets = listOf("9.255.255.", "11.0.0.", "172.15.255.", "172.32.0.", "192.167.255.", "192.169.0.", "169.253.0.", "100.63.255.", "100.128.0.", "8.8.4.")
+        val line = "Stream path: wlan0 (public address) udp to a browser on wlan0's network"
+        for (net in nets) assertEquals(net, line, wifi("${net}5", "${net}20", 24))
+        for (net in listOf("2001:db8:1:2::", "2a02:3100::", "fbff::", "fe00::")) assertEquals(net, line, wifi("${net}5", "${net}20", 64))
+    }
+
+    @Test
+    fun eachSideIsJudgedByItsOwnAddress() {
+        val both = listOf(
+            Addresses.Interface(
+                "wlan0", isUp = true, isLoopback = false, listOf("192.168.1.5", "2001:db8::5").map(InetAddress::getByName),
+                listOf(Addresses.Subnet(InetAddress.getByName("192.168.1.5"), 24), Addresses.Subnet(InetAddress.getByName("2001:db8::5"), 64)),
+            ),
+        )
+        fun line(from: String, to: String) = StreamPath({ clock }) { both }.update(pair(from, to))
+        assertEquals("Stream path: wlan0 192.168.1.5:50801 udp to a browser on wlan0's network", line("192.168.1.5", "2001:db8::20"))
+        assertEquals("Stream path: wlan0 (public address) udp to 192.168.1.20", line("2001:db8::5", "192.168.1.20"))
+        assertEquals("Stream path: wlan0 (public address) udp to another network", line("2001:db8::5", "2001:db8:0:1::20"))
+    }
+
+    /** Every interface has this network, so it is that of the phone's side. */
+    @Test
+    fun aLinkLocalIpv6BrowserIsOnTheNetworkOfThePhonesInterface() {
+        val all = listOf(network("ncm0", 64, "fe80::1"), network("wlan0", 64, "fe80::2"), network("tun0", 64, "fe80::3"))
+        val line = StreamPath({ clock }) { all }.update(pair("fe80::2", "fe80::9"))
+        assertEquals("Stream path: wlan0 (address not shown) udp to a browser on wlan0's network", line)
+    }
+
     /** libwebrtc blanks the address of a browser that hides it, so it says nothing about the network. */
     @Test
     fun aBrowserWhoseAddressIsNotKnownIsNotSaidToBeElsewhere() {

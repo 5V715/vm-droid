@@ -290,16 +290,19 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - **The stream in the Log:** from the statistics that the app reads once a second anyway. None of it changes the stream.
   - `Stream path: ncm0 10.202.95.96:50801 udp to 10.202.95.12`: the pair of addresses in use, when the connection is up and when
     it changes, at most every 5 seconds. Four changes in 30 seconds give "Stream path keeps changing" and then 60 seconds of
-    silence. An address of the phone that is not local is replaced by its interface's name. The browser's address appears only if
-    it is in the subnet of a local interface; otherwise it says "another network", or "a browser that hides its address"
-    where libwebrtc does not give it (browsers that offer an mDNS name instead).
+    silence. Only addresses for private use appear (IPv4 of private networks, link-local and CGNAT; IPv6 in fc00::/7), and only of
+    local networks. For another one the line has the phone's interface with "(public address)" or, if it is not local,
+    "(address not shown)", and for the browser "a browser on wlan0's network" or, outside every local network, "another
+    network". The last is also said of every browser that is not reached through a local interface. Where libwebrtc does not
+    give the browser's address (browsers that offer an mDNS name instead), it is "a browser that hides its address".
   - `Stream: 1920x1080, 58 fps, 5200 kbit/s, limited by nothing, round trip 4 ms, room for 9000 kbit/s`: once, 10 seconds after the
-    connection is up. "Room" is libwebrtc's estimate for the network, averaged over 5 seconds. What is not known is left out.
+    connection is up. "Room" is libwebrtc's estimate for the network, averaged over 5 seconds on the same path. What is not known is left out.
   - `Stream changed: …`: another limitation, less than half or more than twice the room last logged, or a round trip that went
     from under 50 ms to over 150 ms or back. At most every 10 seconds.
   - `Stream is slow: …, 7% lost`: Linux drew at least 10 pictures per second for 5 seconds, and fewer than half were sent.
     `Stream recovered: …` after 10 good seconds; seconds in which the desktop is still do not count.
-  - `Phone temperature: moderate`: Android's thermal status, at the start of a run of the VM and when it changes.
+  - `Phone temperature: moderate`: Android's thermal status, at the start of a run of the VM and when it changes, or
+    "not available".
 - **Reconnect:** the page reconnects by itself while its session is valid. The VM and its programs
   are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
   copying frames.

@@ -42,7 +42,7 @@ internal class StreamPath(private val now: () -> Long, private val interfaces: (
     private fun describe(pair: SelectedPair, all: List<Addresses.Interface>): String {
         // Through a VPN, for one, an address like those on the Wi-Fi is another browser's.
         val elsewhere = !Addresses.isLocal(pair.localAddress.orEmpty(), all)
-        val browser = if (elsewhere) ELSEWHERE else browser(pair.remoteAddress, all)
+        val browser = if (elsewhere) ELSEWHERE else browser(pair, all)
         return listOfNotNull("Stream path:", phone(pair, elsewhere, all), pair.protocol?.lowercase(), "to", browser).joinToString(" ")
     }
 
@@ -50,6 +50,7 @@ internal class StreamPath(private val now: () -> Long, private val interfaces: (
         val address = pair.localAddress.orEmpty()
         val name = Addresses.interfaceOf(address, all) ?: return "unknown interface"
         if (elsewhere || Addresses.hiding(address, all) != null) return "$name (address not shown)"
+        if (!Addresses.isPrivate(address)) return "$name (public address)"
         val host = if (':' in address) "[$address]" else address
         return "$name $host${pair.localPort?.let { ":$it" }.orEmpty()}"
     }
@@ -58,8 +59,12 @@ internal class StreamPath(private val now: () -> Long, private val interfaces: (
      * libwebrtc blanks the address if the browser did not tell it: Chrome gives a name in its place until the page may
      * use the microphone. That must not look like a browser in another network.
      */
-    private fun browser(address: String?, all: List<Addresses.Interface>) =
-        if (address.isNullOrEmpty()) "a browser that hides its address" else Addresses.nameable(address, all) ?: ELSEWHERE
+    private fun browser(pair: SelectedPair, all: List<Addresses.Interface>): String {
+        val address = pair.remoteAddress
+        if (address.isNullOrEmpty()) return "a browser that hides its address"
+        val through = Addresses.interfaceOf(pair.localAddress.orEmpty(), all).orEmpty()
+        return Addresses.nameable(address, through, all) ?: ELSEWHERE
+    }
 
     private companion object {
         const val ELSEWHERE = "another network"
