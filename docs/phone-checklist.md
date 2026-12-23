@@ -85,6 +85,12 @@ browser on the same Wi-Fi.
       force a crash later, use the debug build ("VM Droid (debug)", with its own setup and Linux; shut down the other
       one first) and run `adb shell run-as dev.silas.vmdroid.debug pkill crosvm` more than a minute after the desktop came up
       (if Android refuses that, wait for a real crash): Linux is off, and Start asks for the fingerprint.
+- [ ] Priority for Linux's CPUs: with Linux off, turn on "Give Linux's CPUs priority (experimental)" in Settings (if it is
+      greyed out with "Not offered by this Android version.", note that). Start Linux: the Log has an `Android's VM options: …`
+      line and `Linux's CPUs: priority asked for`, `… this Android has no priority switch` or `… Android refused the
+      priority (…)`; note both lines. Shut Linux down. If it was asked for, the crosvm arguments in the `system:` lines
+      should contain `--boost-uclamp`. They may not: AOSP drops the switch for this kind of VM. If the `system:` lines show
+      no arguments, try `adb logcat -d | grep boost-uclamp` or, while Linux runs, `adb shell ps -A -o ARGS | grep crosvm`.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".
 - [ ] The web server starts on the phone and a browser on the same network gets the page over HTTPS (Ktor, Netty and the certificate are only tested on a desktop JVM).

@@ -307,6 +307,18 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
   copying frames.
 
+### Priority for the VM's CPUs (experimental)
+
+Linux loses much of a frame's time while an idle virtual CPU waits to get its physical core back from Android
+(measured on the Pixel 9a). A setting, off by default and changeable only while Linux is off, asks Android to
+prioritise the VM's CPUs through the hidden `VirtualMachineConfig.Builder.setShouldBoostUclamp(true)` (crosvm's
+`--boost-uclamp`). Without that method the VM starts as before, the Log says so and the setting is greyed out. A
+refusal at that call is logged and the VM starts without it. A refusal later, when the VM is created or started, is
+a failed start like any other. Each run also logs which options of this kind the two config builders have.
+
+Unproven on a phone. In AOSP's `main` branch the framework copies the flag into app configs, not into the raw
+config that a custom image like this one becomes, so the switch may change nothing.
+
 ### Input and clipboard
 
 - One ordered, reliable data channel `control` carries glass-vm's control messages unchanged in
