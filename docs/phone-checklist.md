@@ -13,6 +13,7 @@ browser on the same Wi-Fi.
 3. [ ] With no fingerprint set up on the phone, the screen explains that one is needed. "Set up fingerprint" opens
        Android's settings; back in the app the explanation is gone. (Skip this if there is a fingerprint already.)
 4. [ ] "Import image", choose `vm-droid-guest.zip`. The size counts up, then "Linux image" has a check mark and Start works.
+        Log has the zip's SHA-256, the same as `sha256sum vm-droid-guest.zip` on the computer.
 5. [ ] Look through Settings: graphics, memory, keyboard layout, largest picture, disk size, shared folder (off).
 6. [ ] Tap Start. Android asks once about notifications, then "Unlock Linux" asks for the fingerprint.
 7. [ ] The recovery key shows: 8 groups of 4, and a line that an earlier one no longer works. A screenshot is refused, and the list of recent apps shows no picture of it.

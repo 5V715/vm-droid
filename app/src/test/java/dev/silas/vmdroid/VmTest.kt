@@ -137,6 +137,14 @@ class GuestImageTest {
         assertEquals(3, folder.root.list()!!.size)
     }
 
+    /** What `sha256sum` says of the zip, so that a person can compare them. */
+    @Test
+    fun `an import returns the checksum of the whole zip`() {
+        val zip = good + ByteArray(100_000) { 7 }
+        val expected = java.security.MessageDigest.getInstance("SHA-256").digest(zip).joinToString("") { "%02x".format(it) }
+        assertEquals(expected, GuestImage(folder.root).install(zip.inputStream()))
+    }
+
     @Test
     fun `a wrong, incomplete or damaged zip leaves the installed image alone`() {
         val image = GuestImage(folder.root)

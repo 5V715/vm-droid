@@ -30,7 +30,7 @@ class VmDroidApp : Application() {
     val avf by lazy { Avf(this) }
     val image by lazy { GuestImage(File(filesDir, "vm").apply { mkdirs() }) }
     val dataDisk by lazy { DataDisk(image.kernel.parentFile!!) }
-    val imports by lazy { ImageImport(image, contentResolver, settings::forgetBroken) }
+    val imports by lazy { ImageImport(image, contentResolver, { vm.log(it) }, settings::forgetBroken) }
     val settings by lazy { SettingsStore(this) { dataDisk.installed } }
     val vm by lazy { VmController(this, avf, image, dataDisk, settings) }
 

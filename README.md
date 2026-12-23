@@ -198,9 +198,16 @@ Change them while Linux is off.
   `Screenshots/`, or to `~/Pictures/Screenshots` without a shared folder.
 - **Reinstall Linux:** erases everything in Linux, after you type `erase`.
 
+**The image is trusted like the APK:** its first program gets the disk key at every start, and the app
+does not check who made it. Import only images from this repository's builds or your own. After an import,
+**Log** shows the zip's SHA-256, until the next start. Compare it with `sha256sum vm-droid-guest.zip` of the file
+that you downloaded.
+
 To update Linux's image, shut down and use **Replace image**. Your files and installed programs stay.
 The next start copies VM Droid's own parts from the new image onto your disk. Debian's packages are
-updated with `apt` inside Linux.
+updated with `apt` inside Linux. An older image over a newer install starts its older kernel, for which
+the installed system may have no modules, so some devices may not work. The Log then says that the image is
+older: import the newer one again.
 
 ## Recovery
 
