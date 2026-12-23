@@ -305,14 +305,16 @@ the Android SDK tools on GitHub's machine. Install only APKs that you built or g
 - The app relies on Android internals, so a system update can break it.
 - Battery use and heat are not measured.
 
-**Seen on a phone** (Pixel 9a, Android 17, with the signed, non-debuggable build of commit 6b47c33 and image 28):
+**Seen on a phone** (Pixel 9a, Android 17, with the signed, non-debuggable build of commit 6b47c33 and image 28,
+on Wi-Fi, with *GPU for apps*):
 
 - that build starts and runs the VM;
 - sound;
 - the clipboard;
 - the microphone: recorded in Linux and played back, with nothing audible from the phone's speaker;
 - a shutdown from the app and a power-off from inside Linux are noticed;
-- Android accepts the audio link's bounded writer: the Log has no "refuses to wait" line;
+- Android accepts the audio link's bounded writer: the Log had no "refuses to wait" line after
+  the microphone was used;
 - only the Wi-Fi address is offered for the stream.
 
 **Not proven on a phone yet:**
@@ -342,16 +344,15 @@ the Android SDK tools on GitHub's machine. Install only APKs that you built or g
   the VM's process did not exit, and the app waited 30 seconds before it turned the VM off. Now the app
   takes the kernel's last line on the console ("reboot: Power down", "Restarting system" or "System halted")
   as the end, gives the process 2 seconds to exit and then ends it. By then Linux has written everything
-  to its disk. On the Pixel 9a, a power-off from inside Linux is noticed now. Any program in Linux can print such a line too; the only
-  effect is that this VM ends. A Linux that hangs before that line still gets 30 seconds.
+  to its disk. On the Pixel 9a, a power-off from inside Linux is noticed now. Any program in Linux can print such
+  a line too; the only effect is that this VM ends. A Linux that hangs before that line still gets 30 seconds.
   Why the process does not exit is not known.
 
 ## If it doesn't work
 
-Open **Log** and tap **Copy log**. From the first Start on, its first line names the app's version, commit
-and build type. It has the phone's model and Android build, Linux's boot and console
-output, the VM monitor's messages from Android, the certificate fingerprint, and the names of the
-phone's network interfaces.
+Open **Log** and tap **Copy log**. Its first line names the app's version, commit and build type. It has the
+phone's model and Android build, Linux's boot and console output, the VM monitor's messages from Android, the
+certificate fingerprint, and the names of the phone's network interfaces.
 
 Read it before you paste it somewhere. It has the addresses of the phone's local networks, and **on
 Wi-Fi with public IPv6 that includes a public address**. Addresses of mobile data and VPN interfaces

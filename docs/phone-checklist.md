@@ -16,7 +16,7 @@ browser on the same Wi-Fi.
        Android's settings; back in the app the explanation is gone. (Skip this if there is a fingerprint already.)
 4. [ ] "Import image", choose `vm-droid-guest.zip`. The size counts up, then "Linux image" has a check mark and Start works.
         Log has the zip's SHA-256, the same as `sha256sum vm-droid-guest.zip` on the computer.
-        From the first Start on, the Log's first line names the build, such as `VM Droid 0.1.0 (6b47c33), release`.
+        The Log's first line names the build, such as `VM Droid 0.1.0 (6b47c33), release`, also before the first Start.
 5. [ ] Look through Settings: graphics, memory, keyboard layout, largest picture, disk size, shared folder (off).
 6. [ ] Tap Start. Android asks once about notifications, then "Unlock Linux" asks for the fingerprint.
 7. [ ] The recovery key shows: 8 groups of 4, and a line that an earlier one no longer works. A screenshot is refused, and the list of recent apps shows no picture of it.
