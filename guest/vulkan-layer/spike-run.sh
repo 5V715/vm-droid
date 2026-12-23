@@ -33,28 +33,28 @@ restore() { sudo cp "$backup" "$installed" && echo "spike: the original layer is
 trap restore EXIT
 sudo cp "$here/libglassvm_gpu_apps.so" "$installed"
 
+# Busy and stolen time per CPU between two readings of /proc/stat, in percent.
+snap() { awk '/^cpu[0-9]/{print $1, $2+$3+$4+$7+$8, $9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat; }
+usage() {
+    paste <(echo "$1") <(echo "$2") | awk '{t=$8-$4; if (t<1) t=1; b=b sprintf(" %3d", 100*($6-$2)/t); s=s sprintf(" %3d", 100*($7-$3)/t)}
+        END{print "   busy % per cpu 0-7:" b; print "   stolen % per cpu 0-7:" s}'
+}
 run() {
     echo "=== $1 ==="
     shift
-    local extra=""
-    if [ "${1:-}" = "-fullscreen" ]; then extra=-fullscreen; shift; fi
-    env "$@" GLASSVM_VK_STATS=1 timeout 9 stdbuf -oL es2gears_wayland $extra 2>&1 | grep -E "vkstats|FPS|rror" | tail -n 4 \
-        | sed -E 's/ \| flush=.*mapped=[0-9]+//; s/clean=[0-9.]+ms\/[0-9.]+MB skipped=[0-9]+//'
+    local pin=""
+    if [ "${1:-}" = "-cpus" ]; then pin="taskset -c $2"; shift 2; fi
+    local before after
+    before=$(snap)
+    env "$@" GLASSVM_VK_STATS=1 timeout 11 $pin stdbuf -oL es2gears_wayland 2>&1 | grep -E "vkstats|FPS|rror" | tail -n 3 \
+        | sed -E 's/ \| flush=.*mapped=[0-9]+//; s/clean=[0-9.]+ms\/[0-9.]+MB skipped=[0-9]+//; s/ acquires=.*//'
+    after=$(snap)
+    usage "$before" "$after"
 }
-mode() { wlr-randr | awk 'NR==1{name=$1} /current/{split($1,a,"x"); print name, a[1], a[2], int($3+0.5); found=1; exit} END{if(!found) print name, 0, 0, 0}'; }
-read -r output width height hz < <(mode)
-echo "spike: the desktop is $output ${width}x${height} at $hz Hz"
-[ "$width" -gt 0 ] || { echo "spike: could not read the desktop's mode:"; wlr-randr | head -n 12; }
-
-run "small window" 
-run "full screen" -fullscreen
-run "full screen, without frame pacing" -fullscreen vblank_mode=0
-
-[ "$width" -gt 0 ] || exit 0
-echo "spike: setting the desktop to 120 Hz for two runs"
-wlr-randr --output "$output" --custom-mode "${width}x${height}@120" && sleep 1
-back() { wlr-randr --output "$output" --custom-mode "${width}x${height}@${hz}"; echo "spike: the desktop is back at $hz Hz"; }
-trap 'back; restore' EXIT
-echo "spike: now $(mode)"
-run "small window at 120 Hz"
-run "full screen at 120 Hz" -fullscreen
+echo "spike: capacities: $(cat /sys/devices/system/cpu/cpu*/cpu_capacity 2>/dev/null | tr '\n' ' ')"
+run "not pinned, without frame pacing" vblank_mode=0
+run "slow cores 0-3" -cpus 0-3 vblank_mode=0
+run "medium cores 4-6" -cpus 4-6 vblank_mode=0
+run "medium and fast cores 4-7" -cpus 4-7 vblank_mode=0
+run "not pinned again" vblank_mode=0
+run "not pinned, with frame pacing"
