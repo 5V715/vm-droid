@@ -220,7 +220,7 @@ class Avf(private val context: Context) {
         call(config, "setDebugLevel", configClass.getField("DEBUG_LEVEL_FULL").getInt(null))
         call(config, "setVmOutputCaptured", true)
         call(config, "setCustomImageConfig", call(image, "build"))
-        val priority = cpuPriorityMethod(config.javaClass)?.takeIf { spec.cpuPriority }?.let { method ->
+        val priority = if (!spec.cpuPriority) null else cpuPriorityMethod(config.javaClass)?.let { method ->
             runCatching<Unit> { method.invoke(config, true) }
         }
         return call(config, "build")!! to priority

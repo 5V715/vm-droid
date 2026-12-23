@@ -87,11 +87,14 @@ browser on the same Wi-Fi.
       (if Android refuses that, wait for a real crash): Linux is off, and Start asks for the fingerprint.
 - [ ] Priority for Linux's CPUs: with Linux off, turn on "Give Linux's CPUs priority (experimental)" in Settings (if it is
       greyed out with "Not offered by this Android version.", note that). Start Linux: the Log has an `Android's VM options: …`
-      line and `Linux's CPUs: priority asked for`; note both. (`… this Android has no priority switch` or `… Android refused
+      line and `Linux's CPUs: priority asked for`, maybe followed by `… the builder refused (…)`; note them. (`… this Android has no
+      priority switch` or `… Android refused
       the priority (…)` are answers too.) If the start fails after "asked for", turn the setting off and report the Log.
-      Shut Linux down. The crosvm arguments in the `system:` lines should contain `--boost-uclamp`, followed by
-      `Linux's CPUs: Android passed the priority on`. Whether Android 17 honours it is not known: note it if the line says
-      `Android did not pass the priority on`, or if there is neither line. Then try `adb logcat -d | grep "crosvm with args"`.
+      These lines come for each start of the VM. Shut Linux down. After the `system:` lines there is one of
+      `Linux's CPUs: Android passed the priority on` (the crosvm arguments in those lines contain `--boost-uclamp`),
+      `Linux's CPUs: Android did not pass the priority on` or
+      `Linux's CPUs: could not tell whether Android passed the priority on` (the arguments' line was cut). Whether
+      Android 17 honours the switch is not known: note which line it is, or that there is none.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".
 - [ ] The web server starts on the phone and a browser on the same network gets the page over HTTPS (Ktor, Netty and the certificate are only tested on a desktop JVM).

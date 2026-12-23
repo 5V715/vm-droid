@@ -172,7 +172,7 @@ class VmController(
         } finally {
             // Also after a normal end: Android logs there why GPU memory was refused, for example.
             Thread.sleep(SYSTEM_LOG_DELAY_MS)
-            val system = SystemLog.read(startedAt)
+            val system = SystemLog.read(startedAt, keepArguments = settings.cpuPriority)
             system.forEach { log("system: $it") }
             if (settings.cpuPriority) cpuPriorityPassedLine(system)?.let(::log)
         }

@@ -217,7 +217,9 @@ Change them while Linux is off.
   core back. Android's published sources (AOSP) do not pass the switch on for this kind of VM, so the app also sets
   it in the raw configuration that it hands to Android. **It is not proven on a phone:** whether Android 17 honours
   it is unknown. It may lack the switch (then it is greyed out), refuse it, drop it, or take it and change nothing.
-  After Linux has shut down, the Log says whether Android passed it on. To see what it does, compare the Log's
+  For each start of the VM, the Log says what was asked, and after that VM has ended one of
+  `Android passed the priority on`, `Android did not pass the priority on` or
+  `could not tell whether Android passed the priority on` (the line that would show it was cut). To see what it does, compare the Log's
   `Stream:` lines and the frame rate in Linux with it off and on.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.

@@ -316,9 +316,11 @@ prioritise the VM's CPUs (crosvm's `--boost-uclamp`). AOSP's `main` branch copie
 like this one becomes. So the app calls that method, where it exists, and also sets the `boostUclamp` field of the raw
 config on its way to the service, where it already adds the display memory. Without method and field the VM starts as
 before, the Log says so and the setting is greyed out. A field that cannot be set is logged and the VM starts without
-the priority. A refusal later, when the VM is created or started, is a failed start like any other. When crosvm's
-arguments arrive in the system log, after the VM has ended, the Log says whether they contain the flag. Each run also
-logs which options of this kind the two config builders and the raw config have.
+the priority. A refusal later, when the VM is created or started, is a failed start like any other. These lines come for each start
+of the VM, so several times when Automatic tries several GPU modes. When crosvm's arguments arrive in the system log,
+after the VM has ended, the Log says that Android passed the priority on, that it did not (only if the arguments are
+complete), or that it could not tell. Each run also logs, once, which options of this kind the two config builders and
+the raw config have.
 
 Unproven on a phone: whether Android 17 honours the field, and whether the flag changes anything.
 
