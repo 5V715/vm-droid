@@ -13,6 +13,8 @@ internal class StatsEntry(val type: String, val members: Map<String, Any?>) {
 
 /** The two addresses that the stream goes between, and what is known of the way. Null is what the statistics did not say. */
 internal data class SelectedPair(
+    /** Its id in the statistics. */
+    val id: String,
     val localAddress: String?,
     val localPort: Int?,
     val protocol: String?,
@@ -33,11 +35,13 @@ internal class StreamReport {
 
     /** Null while the connection uses none. */
     fun selectedPair(stats: Map<String, StatsEntry>): SelectedPair? {
-        val pair = stats.values.filter { it.type == "transport" }
-            .firstNotNullOfOrNull { stats[it.text("selectedCandidatePairId")] } ?: return null
+        val (id, pair) = stats.values.filter { it.type == "transport" }.firstNotNullOfOrNull { transport ->
+            transport.text("selectedCandidatePairId")?.let { id -> stats[id]?.let { id to it } }
+        } ?: return null
         val local = stats[pair.text("localCandidateId")]
         val remote = stats[pair.text("remoteCandidateId")]
         return SelectedPair(
+            id,
             local?.text("address"),
             local?.positive("port"),
             local?.text("protocol"),
@@ -62,6 +66,7 @@ internal class StreamReport {
             roomKbps = pair?.roomKbps,
             lostPercent = video("remote-inbound-rtp")?.number("fractionLost")?.let { (it * 100).roundToInt() },
             handedIn = handedIn,
+            pair = pair?.id,
         )
     }
 

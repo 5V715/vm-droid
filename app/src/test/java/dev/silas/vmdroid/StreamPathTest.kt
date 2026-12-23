@@ -31,7 +31,7 @@ class StreamPathTest {
     private val path = StreamPath({ clock }, local)
 
     private fun pair(from: String?, to: String?, port: Int? = 50801, protocol: String? = "udp") =
-        SelectedPair(from, port, protocol, to, null, null)
+        SelectedPair("P", from, port, protocol, to, null, null)
 
     /** What a new connection says of it. */
     private fun line(pair: SelectedPair) = StreamPath({ clock }, local).update(pair)

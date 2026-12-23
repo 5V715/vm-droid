@@ -18,6 +18,8 @@ internal class StreamHealth(private val now: () -> Long) {
         val lostPercent: Int? = null,
         /** Pictures of Linux that the encoder was offered per second, without repeated ones. */
         val handedIn: Int? = null,
+        /** Which pair of addresses is in use. */
+        val pair: String? = null,
     )
 
     private var started: Long? = null
@@ -31,7 +33,9 @@ internal class StreamHealth(private val now: () -> Long) {
     private var saidRoom: Int? = null
     private var saidLong: Boolean? = null
 
-    private val rooms = ArrayDeque<Int>()
+    /** The last seconds on the present path, with null for one in which it was not known. */
+    private val rooms = ArrayDeque<Int?>()
+    private var pair: String? = null
 
     /** Whether round trips are long. In between it stays what it was. Null before the first that is clearly one or the other. */
     private var long: Boolean? = null
@@ -49,11 +53,15 @@ internal class StreamHealth(private val now: () -> Long) {
 
     /** To be fed once a second while connected. Returns the lines to log. */
     fun update(reading: Reading): List<String> {
-        reading.roomKbps?.let(rooms::addLast)
+        if (reading.pair != null && reading.pair != pair) {
+            pair = reading.pair
+            rooms.clear()
+        }
+        rooms.addLast(reading.roomKbps)
         if (rooms.size > AVERAGED) rooms.removeFirst()
         reading.roundTripMs?.let { if (it > LONG_MS) long = true else if (it < SHORT_MS) long = false }
 
-        val room = if (rooms.isEmpty()) null else rooms.average().toInt()
+        val room = rooms.filterNotNull().ifEmpty { null }?.average()?.toInt()
         val fields = fields(reading, room)
         val lines = mutableListOf<String>()
         fun say(what: String, more: String? = null) {

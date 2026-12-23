@@ -42,7 +42,7 @@ class StreamReportTest {
 
     @Test
     fun theSelectedPairIsTheTransports() {
-        assertEquals(SelectedPair("10.202.95.96", 50801, "udp", "10.202.95.12", 24, 8400), StreamReport().selectedPair(stats))
+        assertEquals(SelectedPair("P2", "10.202.95.96", 50801, "udp", "10.202.95.12", 24, 8400), StreamReport().selectedPair(stats))
     }
 
     @Test
@@ -52,11 +52,11 @@ class StreamReportTest {
         assertNull("no pair selected", report.selectedPair(stats - "T1"))
         assertNull("its pair is missing", report.selectedPair(stats - "P2"))
         assertNull("an id that is none", report.selectedPair(stats + ("T1" to StatsEntry("transport", mapOf("selectedCandidatePairId" to 5)))))
-        assertEquals(SelectedPair(null, null, null, null, 24, 8400), report.selectedPair(stats - "L2" - "R1"))
+        assertEquals(SelectedPair("P2", null, null, null, null, 24, 8400), report.selectedPair(stats - "L2" - "R1"))
         val odd = mapOf("localCandidateId" to "L2", "currentRoundTripTime" to "x", "availableOutgoingBitrate" to Double.NaN)
         val candidate = mapOf("address" to 5, "port" to "x", "protocol" to 1)
         assertEquals(
-            SelectedPair(null, null, null, null, null, null),
+            SelectedPair("P2", null, null, null, null, null, null),
             report.selectedPair(stats + ("P2" to StatsEntry("candidate-pair", odd)) + ("L2" to StatsEntry("local-candidate", candidate))),
         )
     }
@@ -64,7 +64,7 @@ class StreamReportTest {
     @Test
     fun aReadingHasWhatTheStatisticsSay() {
         assertEquals(
-            StreamHealth.Reading(1920, 1080, 58, 5200, Limitation.BANDWIDTH, 24, 8400, 3, handedIn = 60),
+            StreamHealth.Reading(1920, 1080, 58, 5200, Limitation.BANDWIDTH, 24, 8400, 3, handedIn = 60, pair = "P2"),
             StreamReport().reading(stats, 1_000_000.0, 5200, 60),
         )
     }

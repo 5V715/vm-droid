@@ -204,4 +204,34 @@ class StreamHealthTest {
         feed(4, good.copy(sentFps = 12))
         assertEquals("nor does it begin anew", listOf(10 to "Stream"), starts())
     }
+
+    private fun room() = log.last().second.substringAfter("room for ", "none").substringBefore(" kbit/s")
+
+    /** Makes the stream say how it is, by a new limitation. */
+    private fun ask(reading: StreamHealth.Reading, limitation: Limitation) = feed(1, reading.copy(limitation = limitation))
+
+    @Test
+    fun aRoomThatIsNoLongerKnownIsLeftOutAfter5Seconds() {
+        val unknown = good.copy(roomKbps = null)
+        feed(20, good)
+        feed(3, unknown)
+        ask(unknown, Limitation.CPU)
+        assertEquals("of the one value left", "9000", room())
+        feed(10, unknown.copy(limitation = Limitation.CPU))
+        ask(unknown, Limitation.BANDWIDTH)
+        assertEquals("none", room())
+    }
+
+    @Test
+    fun theRoomOfAnotherPathIsNotMixedIn() {
+        val usb = good.copy(pair = "usb")
+        feed(20, usb)
+        ask(usb.copy(pair = "wifi", roomKbps = 6000), Limitation.CPU)
+        assertEquals("6000", room())
+        // A second without a pair is no change of it.
+        feed(10, usb.copy(pair = "wifi", roomKbps = 6000, limitation = Limitation.CPU))
+        feed(1, usb.copy(pair = null, roomKbps = null, limitation = Limitation.CPU))
+        ask(usb.copy(pair = "wifi", roomKbps = 9000), Limitation.BANDWIDTH)
+        assertEquals("6750", room())
+    }
 }
