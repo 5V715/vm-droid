@@ -207,8 +207,8 @@ Change them while Linux is off.
   last fallback has no network.
   On the tested Pixel 9a, the mode *GPU for apps* works (programs use the GPU, the CPU draws the
   desktop). It is not in the list: *Automatic* finds it. The modes *VirGL* and *GPU for everything*
-  crashed there, and the *gfxstream* choice tries *GPU for everything* first, each time. Other phones
-  may differ.
+  crashed there, and the *gfxstream* choice tries *GPU for everything* first, each time. Only *Automatic*
+  remembers a mode that failed; the other choices do not. Other phones may differ.
 - **Memory:** 2, 3 (default), 4 or 6 GiB.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
