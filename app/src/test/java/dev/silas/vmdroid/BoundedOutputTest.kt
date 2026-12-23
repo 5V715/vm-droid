@@ -1,7 +1,7 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.link.BoundedOutput
-import dev.silas.vmdroid.link.WaitRefusedException
+import dev.silas.vmdroid.link.WaitFailedException
 import dev.silas.vmdroid.link.WaitSupport
 import dev.silas.vmdroid.link.WritePort
 import org.junit.Assert.assertArrayEquals
@@ -28,13 +28,15 @@ class FakePort : WritePort {
     @Volatile
     var room: () -> Int = { Int.MAX_VALUE }
     var onWait: () -> Unit = {}
-    var refusesToWait = false
-    var refusesToStopBlocking = false
+
+    /** The error numbers that the calls fail with. */
+    var waitError: Int? = null
+    var stopBlockingError: Int? = null
 
     override fun waitWritable(timeoutMs: Int): Boolean {
         check(waits.size < 10_000) { "it spins" }
         waits += timeoutMs
-        if (refusesToWait) throw WaitRefusedException("poll failed: EACCES (Permission denied)")
+        waitError?.let { throw WaitFailedException(it, "poll failed: error $it") }
         onWait()
         if (room() > 0) return true
         time += timeoutMs
@@ -42,7 +44,7 @@ class FakePort : WritePort {
     }
 
     override fun stopBlocking() {
-        if (refusesToStopBlocking) throw WaitRefusedException("fcntl failed: EACCES (Permission denied)")
+        stopBlockingError?.let { throw WaitFailedException(it, "fcntl failed: error $it") }
         blocking = false
     }
 
@@ -132,37 +134,71 @@ class BoundedOutputTest {
 
     @Test
     fun ifWaitingIsRefusedItIsSaidOnceForTheRunAndWritingGoesOnAsBefore() {
-        port.refusesToWait = true
+        port.waitError = EACCES
         output.write(message)
         output.write(message)
         assertArrayEquals(message + message, port.written.toByteArray())
         assertEquals(2, port.blockingWrites)
         assertEquals("not asked again", 1, port.waits.size)
 
-        val next = FakePort().also { it.refusesToWait = true }
+        val next = FakePort().also { it.waitError = EACCES }
         BoundedOutput(next, support).write(message)
         assertEquals(1, next.blockingWrites)
         assertEquals("nor on the next connection", 0, next.waits.size)
         assertEquals(log.toString(), 1, log.size)
-        assertTrue(log[0], "EACCES" in log[0] && '\n' !in log[0])
+        assertTrue(log[0], "poll failed: error 13" in log[0] && '\n' !in log[0])
     }
 
     @Test
     fun aDescriptorThatHasToStayBlockingIsWrittenToAsBefore() {
-        port.refusesToStopBlocking = true
+        port.stopBlockingError = EACCES
         output.write(message)
         output.write(message)
         assertEquals(2, port.blockingWrites)
         assertEquals(1, log.size)
     }
 
+    @Test
+    fun onlySomeErrorsMeanThatTheSystemRefuses() {
+        fun refused(port: FakePort): Boolean {
+            val support = WaitSupport {}
+            val wrote = runCatching { BoundedOutput(port, support).write(message) }.isSuccess
+            assertEquals("it either writes as before or fails", wrote, support.refused)
+            assertEquals(if (wrote) 1 else 0, port.blockingWrites)
+            return support.refused
+        }
+        val refusals = (1..133).filter { error -> refused(FakePort().also { it.waitError = error }) }
+        assertEquals(refusals, (1..133).filter { error -> refused(FakePort().also { it.stopBlockingError = error }) })
+        assertEquals(listOf(EPERM, EACCES, EINVAL, ENOSYS), refusals)
+    }
+
+    @Test
+    fun anErrorOfOneConnectionLeavesTheNextOneBounded() {
+        port.waitError = ENOMEM
+        assertThrows(IOException::class.java) { output.write(message) }
+        assertEquals(emptyList<String>(), log)
+        val next = FakePort()
+        BoundedOutput(next, support).write(message)
+        assertEquals(1, next.writes)
+        assertEquals(0, next.blockingWrites)
+    }
+
     /** By then the descriptor does not block any more, so the old way would not work. */
     @Test
     fun aRefusalLaterEndsTheConnection() {
         output.write(message)
-        port.refusesToWait = true
+        port.waitError = EACCES
         assertThrows(IOException::class.java) { output.write(message) }
         assertEquals(0, port.blockingWrites)
         assertFalse(support.refused)
+    }
+
+    /** Linux's numbers. Android's constants are all 0 in these tests. */
+    private companion object {
+        const val EPERM = 1
+        const val ENOMEM = 12
+        const val EACCES = 13
+        const val EINVAL = 22
+        const val ENOSYS = 38
     }
 }

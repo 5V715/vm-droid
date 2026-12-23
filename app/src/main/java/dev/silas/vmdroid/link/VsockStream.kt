@@ -119,13 +119,13 @@ private class VsockWritePort(private val descriptor: FileDescriptor) : WritePort
             fd = descriptor
             events = OsConstants.POLLOUT.toShort()
         }
-        val ready = orRefused { Os.poll(arrayOf(poll), timeoutMs) }
+        val ready = orFailed { Os.poll(arrayOf(poll), timeoutMs) }
         if (ready > 0 && poll.revents.toInt() and OsConstants.POLLOUT == 0) throw IOException("the connection has ended")
         return ready > 0
     }
 
     override fun stopBlocking() {
-        orRefused {
+        orFailed {
             val flags = Os.fcntlInt(descriptor, OsConstants.F_GETFL, 0)
             Os.fcntlInt(descriptor, OsConstants.F_SETFL, flags or OsConstants.O_NONBLOCK)
         }
@@ -142,9 +142,9 @@ private class VsockWritePort(private val descriptor: FileDescriptor) : WritePort
 
     override fun now() = System.nanoTime() / 1_000_000
 
-    private inline fun <T> orRefused(call: () -> T): T = try {
+    private inline fun <T> orFailed(call: () -> T): T = try {
         call()
     } catch (e: ErrnoException) {
-        throw WaitRefusedException(e.message ?: e.toString())
+        throw WaitFailedException(e.errno, e.message ?: e.toString())
     }
 }

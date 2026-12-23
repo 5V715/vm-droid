@@ -3,15 +3,15 @@ package dev.silas.vmdroid.link
 import java.io.IOException
 import java.io.OutputStream
 
-/** The system refuses something that waiting for a descriptor needs. */
-class WaitRefusedException(message: String) : IOException(message)
+/** A system call that waiting for a descriptor needs has failed with [errno]. */
+class WaitFailedException(val errno: Int, message: String) : IOException(message)
 
 /** What [BoundedOutput] needs of a connection. Failures are [IOException]s. */
 interface WritePort {
-    /** Whether something can be written, after at most [timeoutMs]. May throw a [WaitRefusedException]. */
+    /** Whether something can be written, after at most [timeoutMs]. May throw a [WaitFailedException]. */
     fun waitWritable(timeoutMs: Int): Boolean
 
-    /** From now on [writeSome] does not wait. If it throws a [WaitRefusedException], nothing has changed. */
+    /** From now on [writeSome] does not wait. If it throws a [WaitFailedException], nothing has changed. */
     fun stopBlocking()
 
     /** Writes what there is room for and returns how much that was, which can be 0. */
@@ -41,7 +41,7 @@ class WaitSupport(private val log: (String) -> Unit) {
  * Writes to a guest that may stop reading. A write fails [LIMIT_MS] after it began, or about [WAIT_MS] after [cancel],
  * and then a part of the message may have gone out, so the connection is of no more use.
  *
- * If the system refuses the waiting at the first write, this writes as a plain stream does, without any limit.
+ * If the system refuses the waiting (see [REFUSALS]) at the first write, this writes as a plain stream does, without any limit.
  *
  * Only one thread may write.
  */
@@ -82,9 +82,10 @@ class BoundedOutput(private val port: WritePort, private val support: WaitSuppor
                 bounded = true
             }
         }
-    } catch (e: WaitRefusedException) {
-        // Once the descriptor does not block, there is no way back to a plain stream.
-        if (bounded || cancelled) throw e
+    } catch (e: WaitFailedException) {
+        // Once the descriptor does not block, there is no way back to a plain stream. And an error that says nothing
+        // about what Android allows, such as too little memory, only ends this connection.
+        if (bounded || cancelled || e.errno !in REFUSALS) throw e
         support.refuse(firstLine(e))
         false
     }
@@ -93,5 +94,8 @@ class BoundedOutput(private val port: WritePort, private val support: WaitSuppor
         const val LIMIT_MS = 2000L
         const val WAIT_MS = 250L
         const val PAUSE_MS = 10L
+
+        /** EPERM, EACCES, EINVAL and ENOSYS. As numbers, which Linux never changes, to be testable without Android. */
+        val REFUSALS = setOf(1, 13, 22, 38)
     }
 }
