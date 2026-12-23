@@ -26,8 +26,9 @@ external display.
 - Android 16 or newer on an ARM64 phone that supports the Android Virtualization Framework with
   non-protected VMs (for example Pixels).
 - A fingerprint set up on the phone.
-- About 5 GB of free storage. Linux can grow to 16 GiB, or to another size that you choose before the
-  install.
+- About 7 GB of free storage for the install: the image zip (about 0.8 GB), the unpacked image (about
+  2 GB), and about 3.7 GB that must still be free when Linux is installed. You can delete the zip
+  after the import. Linux can grow to 16 GiB, or to another size that you choose before the install.
 - A computer with ADB, once, for the setup.
 - A computer or tablet with a web browser that has WebRTC and H.264, on the same network as the
   phone: the same Wi-Fi, the phone's hotspot, or USB tethering.
@@ -37,8 +38,13 @@ external display.
 1. Download `vm-droid-apk` from the latest *App* run and `vm-droid-guest` from the latest *Guest
    image* run under **Actions** on GitHub. Unpack each download once, which gives `app-debug.apk` and
    `vm-droid-guest.zip`. Keep that second file zipped. The app says when the image is too old for it.
-   GitHub deletes these downloads after a few days; then run the workflow again.
-2. Install the app: `adb install app-debug.apk`
+   A run with `glass-vm-…` downloads built glass-vm, not this app. Until milestone 1 is merged into
+   `main`, take the runs of the `milestone-1` branch.
+   GitHub deletes the APK after 7 days and the image after 5. To build them again, open the workflow
+   under **Actions**, click **Run workflow** and pick the branch: `milestone-1` until it is merged,
+   `main` afterwards.
+2. On the phone, turn on **USB debugging** in Android's developer options and allow your computer.
+   Then install the app: `adb install app-debug.apk`
 3. Allow it to run custom VMs:
 
    ```sh
@@ -72,8 +78,9 @@ Later starts need only the fingerprint. Trying GPU modes may make the first star
 
 While Linux runs, the app shows:
 
-- under **Open in a browser on the same network**, one address for each network of the phone, such as
-  `https://<phone's IP>:8443`, with what it is (Wi-Fi, Hotspot, USB, …);
+- under **Open in a browser on the same network**, one line for each address, such as
+  `https://<phone's IP>:8443`, with what it is (Wi-Fi, Hotspot, USB, …). One network can have several,
+  for example Wi-Fi with public IPv6;
 - a **login code** of six digits.
 
 Then, on the computer:
@@ -173,7 +180,9 @@ Change them while Linux is off.
   when there is no GPU acceleration. Software rendering works without the GPU but is slow, and its
   last fallback has no network.
   On the tested Pixel 9a, the mode *GPU for apps* works (programs use the GPU, the CPU draws the
-  desktop); *VirGL* and *GPU for everything* crashed. Other phones may differ.
+  desktop). It is not in the list: *Automatic* finds it. The modes *VirGL* and *GPU for everything*
+  crashed there, and the *gfxstream* choice tries *GPU for everything* first, each time. Other phones
+  may differ.
 - **Memory:** 2, 3 (default), 4 or 6 GiB.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
@@ -191,7 +200,7 @@ updated with `apt` inside Linux.
 
 The fingerprint key stops working when you add a new fingerprint. Then, and when no fingerprint can be
 used at all, **Start** asks for the recovery key. Type it on the phone. Spaces, dashes and upper or
-lower case do not matter.
+lower case do not matter. Unlocking with the recovery key has not been tried on a phone yet.
 
 - With a fingerprint set up, one prompt stores a new key, and later starts need only the fingerprint.
 - Without one, the recovery key opens Linux for that start only.
@@ -215,7 +224,8 @@ for this app.
   is under *Known limit* below.
 - **Certificate fingerprint:** comparing it shows whether the browser talks to your phone or to
   someone in between. It helps only if you compare it.
-- **In transit:** HTTPS for the page and the connection setup, DTLS-SRTP for the stream and input.
+- **In transit:** HTTPS for the page and the connection setup, DTLS for the stream and input
+  (SRTP for picture and sound).
 - **Not covered:** a rooted or compromised phone while the VM runs; key loggers or screen capture on
   the computer whose browser is used. Someone at that computer can use your open session. Log out
   when you leave it. What you copied from Linux stays on its clipboard.
@@ -224,10 +234,11 @@ for this app.
 certificate warning is accepted could relay the code and take over the session. The phone's "who is
 connected" line and the fingerprint comparison are the defence for now.
 
-**The builds are debug builds.** Someone with ADB access to the phone can read the app's private files
-and reach into the running app. Turn USB debugging off after the setup if you do not need it. The
-debug signing key is in this repository, so anyone who has it can make an APK that installs as an
-update over yours. Install only APKs that you built or got from this repository's builds.
+**The builds are debug builds, and the encryption does not protect against that.** Someone with ADB
+access to the phone can reach into the app. The debug signing key is in this repository, so anyone who
+has it can make an APK that installs as an update over yours. Either way they can get the disk key the
+next time you confirm your fingerprint. Turn USB debugging off after the setup if you do not need it.
+Install only APKs that you built or got from this repository's builds.
 
 ## Limits
 
@@ -244,6 +255,13 @@ update over yours. Install only APKs that you built or got from this repository'
 
 **Not proven on a phone yet:**
 
+- unlocking with the recovery key;
+- what happens after a new fingerprint is added;
+- **Reinstall Linux**;
+- updating the image with your data kept;
+- the shared folder;
+- the phone's hotspot;
+- Wi-Fi and USB tethering at the same time;
 - the picture over USB tethering, after a fix for it;
 - sound, with picture and sound sent as separate streams;
 - the clipboard;
@@ -252,10 +270,11 @@ update over yours. Install only APKs that you built or got from this repository'
 
 ## Known issues
 
-- **Linux does not turn the VM off by itself.** After **Shut down** the app waits 30 seconds although
-  Linux has reached "Power down", then turns the VM off, and the Log says *Linux did not shut down in
-  time, turning it off*. For the same reason, do not use *Shut down* inside Linux: the VM stays on.
-  This is to be fixed before the first milestone is closed.
+- **Linux does not turn the VM off by itself.** Seen on the Pixel 9a: after **Shut down** in the app,
+  Linux reaches "Power down", but the VM does not exit, and the app turns it off after waiting 30
+  seconds. The Log then says *Linux did not shut down in time, turning it off*. We expect *Shut down*
+  inside Linux to leave the VM on for the same reason; this has not been observed. If you used it, tap
+  **Shut down** in the app. This is to be fixed before the first milestone is closed.
 
 ## If it doesn't work
 
@@ -281,8 +300,9 @@ Needs JDK 17, the Android SDK and NDK, and Node 22.
 - `web/`: the page. `npm --prefix web ci && npm --prefix web test && npm --prefix web run build`
 - `guest/`: the Linux image.
   - `python3 -m unittest -v` in `guest/agent`.
-  - `sudo guest/build.sh`, then `python3 guest/disk_test.py` and `python3 guest/boot_test.py` (ARM64
-    Debian or Ubuntu; [the workflow](.github/workflows/guest.yml) lists the packages).
+  - `sudo guest/build.sh`, then `sudo chown -R "$USER" guest/out`, then
+    `python3 guest/disk_test.py` and `python3 guest/boot_test.py` (ARM64 Debian or Ubuntu;
+    [the workflow](.github/workflows/guest.yml) lists the packages).
 - There are no R8 keep rules for libwebrtc. Add them before turning on code shrinking.
 - [Design](docs/superpowers/specs/2026-12-22-vm-droid-design.md),
   [plan of milestone 1](docs/superpowers/plans/2026-12-22-vm-droid-milestone-1.md),
