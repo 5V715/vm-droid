@@ -70,7 +70,7 @@ is in the Android SDK's build tools). It must show this SHA-256 digest of the ce
 and without colons:
 
 ```
-C5:4A:C3:EC:A2:F9:08:AE:E3:86:D8:F6:59:16:CD:06:42:12:97:A9:8A:A1:50:91:28:95:CA:5E:58:31:15:18
+F7:EC:AF:5B:65:9B:91:67:B1:F2:09:32:4E:95:44:B7:5A:43:3A:C3:E7:5F:72:CB:26:10:2A:30:EB:78:95:D2
 ```
 
 **If you have an earlier build, from a file called `app-debug.apk`:** the first build with the new key does not

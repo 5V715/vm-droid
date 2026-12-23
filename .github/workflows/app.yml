@@ -139,7 +139,7 @@ jobs:
         if: steps.key.outputs.available == 'true'
         env:
           # Public, also in README.md.
-          FINGERPRINT: "C5:4A:C3:EC:A2:F9:08:AE:E3:86:D8:F6:59:16:CD:06:42:12:97:A9:8A:A1:50:91:28:95:CA:5E:58:31:15:18"
+          FINGERPRINT: "F7:EC:AF:5B:65:9B:91:67:B1:F2:09:32:4E:95:44:B7:5A:43:3A:C3:E7:5F:72:CB:26:10:2A:30:EB:78:95:D2"
         run: |
           certificates="$("$TOOLS/apksigner" verify --print-certs "$RUNNER_TEMP/vm-droid.apk")"
           echo "$certificates"
