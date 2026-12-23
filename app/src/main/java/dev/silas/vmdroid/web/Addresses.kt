@@ -112,9 +112,9 @@ object Addresses {
      * If the caller's address is in a local network too, that one wins. The VM or a VPN may happen to use the same
      * addresses as the Wi-Fi, and that must never lock a real browser out.
      *
-     * Unlike [isLocal] this lets through what it cannot tell: an interface whose subnets are not known refuses
-     * nobody, and neither is a caller refused whose address is in no network of the phone. The called address was
-     * judged before, and the login comes after.
+     * Unlike [isLocal] this lets through what it cannot tell. An interface whose subnets are not known refuses
+     * nobody, and if it is a local one, the caller may be in its network. A caller in no network of the phone is let
+     * through too. The called address was judged before, and the login comes after.
      */
     fun isFromElsewhere(caller: InetAddress, interfaces: List<Interface>): Boolean {
         if (isLinkLocalIpv6(caller)) {
@@ -123,7 +123,12 @@ object Addresses {
             return scope != 0 && interfaces.any { it.index == scope && !it.isLocal }
         }
         val owners = interfaces.filter { owner -> owner.subnets.any { caller in it } }
-        return owners.isNotEmpty() && owners.none { it.isLocal }
+        return owners.isNotEmpty() && owners.none { it.isLocal } && interfaces.none { it.isLocal && it.mayReach(caller) }
+    }
+
+    /** Whether it has an address of the same family as [caller], not only a link-local one, whose subnet is not known. */
+    private fun Interface.mayReach(caller: InetAddress) = addresses.any { own ->
+        own.address.size == caller.address.size && !isLinkLocalIpv6(own) && subnets.none { own in it }
     }
 
     private fun isLocal(interfaces: List<Interface>, wanted: (InetAddress) -> Boolean): Boolean {

@@ -270,6 +270,25 @@ class AddressesTest {
         assertFalse("the first rule still counts", answers("192.168.0.2", network("wlan1", "192.168.1.9"), tap))
     }
 
+    /** Whether the browser is in that network cannot be told then, and it must not be locked out. */
+    @Test
+    fun aLocalInterfaceWithoutItsPrefixMayBeTheCallers() {
+        val sameAsWifi = subnets("avf_tap_fixed", 20, "192.168.1.1/24", "fd00:1::1/64")
+        assertTrue(answers("192.168.1.77", network("wlan0", "192.168.1.5"), sameAsWifi))
+        assertTrue("0 says nothing", answers("192.168.1.77", subnets("wlan0", 10, "192.168.1.5/0"), sameAsWifi))
+        // Judged for each family of addresses.
+        val onlyIpv6Known = Addresses.Interface(
+            "wlan0", isUp = true, isLoopback = false, listOf("192.168.1.5", "fd00:9::5").map(InetAddress::getByName),
+            listOf(Addresses.Subnet(InetAddress.getByName("fd00:9::5"), 64)), 10,
+        )
+        assertTrue(answers("192.168.1.77", onlyIpv6Known, sameAsWifi))
+        assertFalse(answers("fd00:1::77", onlyIpv6Known, sameAsWifi))
+        // Phones have interfaces that are up and have no address at all, or none of that family. Nobody calls from there.
+        assertFalse(answers("192.168.0.2", wifi, tap, network("p2p0"), network("ap0", "fe80::3")))
+        assertFalse(answers("fd00:2::77", wifi, tap, network("p2p0", "fe80::3"), subnets("ap0", 11, "192.168.43.1/24")))
+        assertFalse("down", answers("192.168.0.2", wifi, tap, network("usb0", "192.168.42.1", up = false)))
+    }
+
     @Test
     fun aSubnetComparesWholeBits() {
         fun inside(subnet: String, address: String) =
