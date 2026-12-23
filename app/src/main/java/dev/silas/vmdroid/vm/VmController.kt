@@ -48,7 +48,7 @@ sealed interface VmState {
 
 data class DisplayMode(val width: Int, val height: Int, val fps: Int)
 
-data class VmSettings(val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String, val diskGib: Int)
+data class VmSettings(val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String, val diskGib: Int, val cpuPriority: Boolean)
 
 /** What limits the lines that Linux can cause in the log. One for a whole run of the VM, with all its boots. */
 private class RunLines(log: (String) -> Unit) {
@@ -126,6 +126,7 @@ class VmController(
         mutableLog.value = emptyList()
         log(THIS_BUILD)
         log(DEVICE)
+        log(avf.optionsLine())
         val run = RunLines(::log)
         thread(name = "vm") {
             var problem: String? = null
@@ -186,7 +187,7 @@ class VmController(
         val running = avf.start(
             VmSpec(
                 image.kernel, image.initrd, image.disk, dataDisk.file, settings.memoryMib, backend,
-                settings.keyboardLayout, memory.descriptor, SharedFramebuffer.SIZE,
+                settings.keyboardLayout, memory.descriptor, SharedFramebuffer.SIZE, settings.cpuPriority,
             ),
             ::log,
         )

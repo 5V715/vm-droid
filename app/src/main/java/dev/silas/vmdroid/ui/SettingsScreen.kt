@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,6 +62,8 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
             OutlinedButton(store::forgetBroken, enabled = off) { Text("Try failed GPU modes again") }
         }
         Choice("Memory", SettingsStore.MEMORY_CHOICES, settings.memoryMib, off, { "${it / 1024} GiB" }) { store.update { copy(memoryMib = it) } }
+        val lacksPriority = remember { activity.vmDroid.avf.lacksCpuPriority() }
+        CpuPriority(settings.cpuPriority, off, lacksPriority) { store.update { copy(cpuPriority = it) } }
         Choice("Keyboard layout", KeyCodes.LAYOUTS, settings.layout, off, { LAYOUT_NAMES[it] ?: it }) { store.update { copy(layout = it) } }
         Choice(
             "Largest picture", SettingsStore.SIZE_CHOICES, settings.maxWidth to settings.maxHeight, off,
@@ -93,6 +97,23 @@ private fun <T> Choice(
                 detail(option)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
+    }
+}
+
+@Composable
+private fun CpuPriority(chosen: Boolean, off: Boolean, lacking: Boolean, onChoose: (Boolean) -> Unit) {
+    val enabled = off && !lacking
+    Row(
+        Modifier.fillMaxWidth().toggleable(chosen, enabled, Role.Switch, onChoose),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Give Linux's CPUs priority (experimental)", fontWeight = FontWeight.Medium)
+            Text("Asks Android to run the VM's CPUs at full speed. Uses more battery.", style = MaterialTheme.typography.bodySmall)
+            if (lacking) Text("Not offered by this Android version.", style = MaterialTheme.typography.bodySmall)
+        }
+        // The whole row takes the tap.
+        Switch(chosen, onCheckedChange = null, enabled = enabled)
     }
 }
 

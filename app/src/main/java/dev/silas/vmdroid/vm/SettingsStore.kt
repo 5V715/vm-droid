@@ -1,6 +1,7 @@
 package dev.silas.vmdroid.vm
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
 import dev.silas.vmdroid.input.KeyCodes
@@ -19,24 +20,15 @@ data class Settings(
     /** The largest desktop that a browser's window gets. */
     val maxWidth: Int = 1920,
     val maxHeight: Int = 1200,
+    /** Asks Android to run the VM's CPUs at full speed. */
+    val cpuPriority: Boolean = false,
 ) {
-    val vm get() = VmSettings(graphics, memoryMib, layout, diskGib)
+    val vm get() = VmSettings(graphics, memoryMib, layout, diskGib, cpuPriority)
 }
 
 class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) {
     private val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val storedSize = sizeChoice(preferences.getInt("max width", 0), preferences.getInt("max height", 0))
-    private val mutable = MutableStateFlow(
-        Settings(
-            GraphicsChoice.entries.find { it.name == preferences.getString("graphics", null) } ?: GraphicsChoice.AUTO,
-            preferences.getInt("memory", 3072),
-            preferences.getString("layout", null) ?: KeyCodes.defaultLayout(Locale.getDefault().country),
-            preferences.getString("shared folder", null),
-            preferences.getInt("disk", 0).takeIf { it in DISK_CHOICES } ?: 16,
-            storedSize.first,
-            storedSize.second,
-        ),
-    )
+    private val mutable = MutableStateFlow(read(preferences))
     val current: StateFlow<Settings> = mutable
 
     fun update(change: Settings.() -> Settings) {
@@ -51,6 +43,7 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
             putInt("disk", new.diskGib)
             putInt("max width", new.maxWidth)
             putInt("max height", new.maxHeight)
+            putBoolean("cpu priority", new.cpuPriority)
         }
     }
 
@@ -75,6 +68,21 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
     }
 
     companion object {
+        /** The stored settings. What was not stored, or is none of the choices, gets the default. */
+        internal fun read(preferences: SharedPreferences): Settings {
+            val size = sizeChoice(preferences.getInt("max width", 0), preferences.getInt("max height", 0))
+            return Settings(
+                GraphicsChoice.entries.find { it.name == preferences.getString("graphics", null) } ?: GraphicsChoice.AUTO,
+                preferences.getInt("memory", 3072),
+                preferences.getString("layout", null) ?: KeyCodes.defaultLayout(Locale.getDefault().country),
+                preferences.getString("shared folder", null),
+                preferences.getInt("disk", 0).takeIf { it in DISK_CHOICES } ?: 16,
+                size.first,
+                size.second,
+                preferences.getBoolean("cpu priority", false),
+            )
+        }
+
         val MEMORY_CHOICES = listOf(2048, 3072, 4096, 6144)
         val DISK_CHOICES = listOf(8, 16, 32, 64)
 

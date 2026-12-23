@@ -85,6 +85,8 @@ data class VmSpec(
     /** Memory shared with the VM for its picture, and its size in bytes. */
     val display: ParcelFileDescriptor,
     val displaySize: Long,
+    /** Asks Android for priority for the VM's CPUs, where it has a switch for that. */
+    val cpuPriority: Boolean = false,
 ) {
     private val displayOffsetMib = memoryMib - TOP_GAP_MIB - (displaySize shr 20).toInt()
 
@@ -139,10 +141,27 @@ class Avf(private val context: Context) {
         MemoryHook.checkAccess()
     }.isSuccess
 
+    /** The Log's line about which options of this kind Android's two config builders have. */
+    fun optionsLine(): String = vmOptionsLine {
+        listOf("Config" to "VirtualMachineConfig\$Builder", "Image" to "VirtualMachineCustomImageConfig\$Builder")
+            .flatMap { (label, name) ->
+                Class.forName("$PACKAGE.$name").methods.map { method ->
+                    Triple(label, method.name, method.parameterTypes.map { it.simpleName })
+                }
+            }
+    }
+
+    /**
+     * Whether this Android is known to have no switch for the priority of the VM's CPUs. Without the hidden API
+     * exemption the switch looks missing too, so then it is not known.
+     */
+    fun lacksCpuPriority(): Boolean = hiddenApiAllowed() &&
+        runCatching { cpuPriorityMethod(Class.forName("$PACKAGE.VirtualMachineConfig\$Builder")) == null }.getOrDefault(false)
+
     /** Creates and boots the VM. Blocks, so call it off the main thread. */
     fun start(spec: VmSpec, onEvent: (String) -> Unit): RunningVm {
         val manager = manager ?: throw AvfException("This phone has no Android Virtualization Framework")
-        val config = buildConfig(spec)
+        val config = buildConfig(spec, onEvent)
         val hook = MemoryHook.install()
         hook.region = spec
         // AVF stores the config under the VM's name. The disks are our own files and are not affected.
@@ -165,7 +184,7 @@ class Avf(private val context: Context) {
         return RunningVm(vm, stopReason)
     }
 
-    private fun buildConfig(spec: VmSpec): Any {
+    private fun buildConfig(spec: VmSpec, onEvent: (String) -> Unit): Any {
         val image = newBuilder("VirtualMachineCustomImageConfig\$Builder")
         call(image, "setName", VM_NAME)
         call(image, "setKernelPath", spec.kernel.path)
@@ -188,6 +207,9 @@ class Avf(private val context: Context) {
         call(config, "setDebugLevel", configClass.getField("DEBUG_LEVEL_FULL").getInt(null))
         call(config, "setVmOutputCaptured", true)
         call(config, "setCustomImageConfig", call(image, "build"))
+        val priority = cpuPriorityMethod(config.javaClass)
+        // Logged before the build, so that it precedes a failure that Android only reports later.
+        cpuPriorityLine(spec.cpuPriority, priority?.let { method -> { method.invoke(config, true) } })?.let(onEvent)
         return call(config, "build")!!
     }
 
