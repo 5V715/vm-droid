@@ -180,6 +180,35 @@ class ControlLinkTest {
         assertEquals(expected + "Linux: again", log)
     }
 
+    /** Linux can end the connection as often as it likes. */
+    @Test
+    fun aNewConnectionBringsNoNewErrorLines() {
+        val expected = (0..9).map { "Linux: error $it" } + "Linux: more errors are left out for a minute"
+        val first = connected()
+        repeat(6) { first.say(Protocol.ERROR, "error $it") }
+        first.settle()
+        fun reconnected(old: Guest): Guest {
+            old.cancel()
+            assertNull(greeting())
+            return guest().also {
+                it.say(Protocol.HELLO, hello())
+                assertEquals("llvmpipe", greeting()?.renderer)
+            }
+        }
+        val second = reconnected(first)
+        repeat(6) { second.say(Protocol.ERROR, "error ${6 + it}") }
+        second.settle()
+        val third = reconnected(second)
+        repeat(6) { third.say(Protocol.ERROR, "left out") }
+        third.settle()
+        fun errors() = log.filter { it.startsWith("Linux: ") }
+        assertEquals(expected, errors())
+        time += 60_000
+        third.say(Protocol.ERROR, "again")
+        third.settle()
+        assertEquals(expected + "Linux: again", errors())
+    }
+
     @Test
     fun aClipboardTextThatIsTooLongIsDroppedAndLoggedOnce() {
         val guest = connected()

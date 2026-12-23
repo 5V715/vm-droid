@@ -82,6 +82,9 @@ class ControlLink(
     /** Only used on [worker]. */
     private var refusalLogged = false
 
+    /** One for the whole boot: Linux could reconnect to start the count again. Used by one reader after the other. */
+    private val errors = ErrorLines(now, log)
+
     private val worker = thread(start = false, name = "control-link", isDaemon = true) { run() }
 
     fun start() = worker.start()
@@ -148,7 +151,6 @@ class ControlLink(
         val reader = thread(name = "control-link-reader", isDaemon = true) {
             // Once for each connection, so that Linux cannot fill the log.
             var dropLogged = false
-            val errors = ErrorLines(now, log)
             runCatching {
                 while (true) {
                     val message = Protocol.read(stream.input)
@@ -198,7 +200,7 @@ class ControlLink(
     }
 }
 
-/** Linux's own error messages in the log, for one connection: each one short line, and not too many. */
+/** Linux's own error messages in the log: each one short line, and not too many. */
 private class ErrorLines(private val now: () -> Long, private val log: (String) -> Unit) {
     private var since = 0L
     private var count = 0
