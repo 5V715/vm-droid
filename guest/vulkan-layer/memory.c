@@ -70,6 +70,10 @@ struct device {
     PFN_vkGetFenceStatus fence_status;
     PFN_vkQueueSubmit submit;
     PFN_vkQueueSubmit2 submit2;
+    PFN_vkQueuePresentKHR present;
+    PFN_vkAcquireNextImageKHR acquire;
+    PFN_vkAcquireNextImage2KHR acquire2;
+    PFN_vkDeviceWaitIdle device_idle;
 };
 
 struct buffer;
@@ -111,6 +115,7 @@ static struct {
     uint64_t since, submits, submit_ns, submit_clean_ns, submit_clean_bytes;
     uint64_t waits, polls, wait_ns, wait_clean_ns, wait_clean_bytes, skipped;
     uint64_t flushes, flush_bytes, flush_ns, invalidates, invalidate_bytes, invalidate_ns, copies;
+    uint64_t presents, present_ns, acquires, acquire_ns, idles, idle_ns, last_present, gap_max_ns;
 } stats;
 static __thread uint64_t *clean_ns_into, *clean_bytes_into;
 static uint64_t now_ns(void) {
@@ -139,14 +144,19 @@ static void stats_tick(void) {
     if (now - stats.since < 1000000000ull) return;
     fprintf(stderr,
             "vkstats %.1fs: submits=%llu drv=%.1fms clean=%.1fms/%.1fMB | waits=%llu polls=%llu drv=%.1fms clean=%.1fms/%.1fMB skipped=%llu"
-            " | flush=%llu %.1fms/%.1fMB inval=%llu %.1fms/%.1fMB | copies=%llu imgbufs=%d mapped=%d\n",
+            " | flush=%llu %.1fms/%.1fMB inval=%llu %.1fms/%.1fMB | copies=%llu imgbufs=%d mapped=%d"
+            " | presents=%llu drv=%.1fms acquires=%llu drv=%.1fms idles=%llu drv=%.1fms longest-gap=%.1fms\n",
             (now - stats.since) / 1e9, (unsigned long long)stats.submits, stats.submit_ns / 1e6, stats.submit_clean_ns / 1e6,
             stats.submit_clean_bytes / 1048576.0, (unsigned long long)stats.waits, (unsigned long long)stats.polls,
             stats.wait_ns / 1e6, stats.wait_clean_ns / 1e6, stats.wait_clean_bytes / 1048576.0, (unsigned long long)stats.skipped,
             (unsigned long long)stats.flushes, stats.flush_ns / 1e6, stats.flush_bytes / 1048576.0,
             (unsigned long long)stats.invalidates, stats.invalidate_ns / 1e6, stats.invalidate_bytes / 1048576.0,
-            (unsigned long long)stats.copies, buffers_with_image_data, mapped_buffers);
+            (unsigned long long)stats.copies, buffers_with_image_data, mapped_buffers,
+            (unsigned long long)stats.presents, stats.present_ns / 1e6, (unsigned long long)stats.acquires, stats.acquire_ns / 1e6,
+            (unsigned long long)stats.idles, stats.idle_ns / 1e6, stats.gap_max_ns / 1e6);
+    uint64_t last = stats.last_present;
     memset(&stats, 0, sizeof stats);
+    stats.last_present = last;
     stats.since = now;
 }
 
@@ -543,6 +553,67 @@ static VKAPI_ATTR VkResult VKAPI_CALL fence_status(VkDevice device, VkFence fenc
     return after_wait_of(device, result, true, began);
 }
 
+/* ---- spike: time in the driver for presenting and for getting the next image */
+static VKAPI_ATTR VkResult VKAPI_CALL present_spike(VkQueue queue, const VkPresentInfoKHR *info) {
+    struct device next = find((VkDevice)queue);
+    uint64_t began = now_ns();
+    VkResult result = next.present(queue, info);
+    uint64_t ended = now_ns();
+    pthread_mutex_lock(&lock);
+    stats_tick();
+    stats.presents++;
+    stats.present_ns += ended - began;
+    if (stats.last_present && ended - stats.last_present > stats.gap_max_ns) stats.gap_max_ns = ended - stats.last_present;
+    stats.last_present = ended;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL acquire_spike(VkDevice device, VkSwapchainKHR chain, uint64_t timeout, VkSemaphore semaphore,
+                                                    VkFence fence, uint32_t *index) {
+    uint64_t began = now_ns();
+    VkResult result = find(device).acquire(device, chain, timeout, semaphore, fence, index);
+    uint64_t spent = now_ns() - began;
+    pthread_mutex_lock(&lock);
+    stats.acquires++;
+    stats.acquire_ns += spent;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL acquire2_spike(VkDevice device, const VkAcquireNextImageInfoKHR *info, uint32_t *index) {
+    uint64_t began = now_ns();
+    VkResult result = find(device).acquire2(device, info, index);
+    uint64_t spent = now_ns() - began;
+    pthread_mutex_lock(&lock);
+    stats.acquires++;
+    stats.acquire_ns += spent;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL queue_idle_spike(VkQueue queue) {
+    uint64_t began = now_ns();
+    VkResult result = find((VkDevice)queue).wait_idle(queue);
+    uint64_t spent = now_ns() - began;
+    pthread_mutex_lock(&lock);
+    stats.idles++;
+    stats.idle_ns += spent;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL device_idle_spike(VkDevice device) {
+    uint64_t began = now_ns();
+    VkResult result = find(device).device_idle(device);
+    uint64_t spent = now_ns() - began;
+    pthread_mutex_lock(&lock);
+    stats.idles++;
+    stats.idle_ns += spent;
+    pthread_mutex_unlock(&lock);
+    return result;
+}
+
 /* ---------------------------------------------------------------- devices */
 
 static VKAPI_ATTR void VKAPI_CALL destroy(VkDevice device, const VkAllocationCallbacks *allocator) {
@@ -635,6 +706,10 @@ VkResult memory_add_device(VkDevice handle, PFN_vkGetDeviceProcAddr get_proc, bo
         .fence_status = NEXT(vkGetFenceStatus),
         .submit = NEXT(vkQueueSubmit),
         .submit2 = NEXT2(vkQueueSubmit2),
+        .present = NEXT(vkQueuePresentKHR),
+        .acquire = NEXT(vkAcquireNextImageKHR),
+        .acquire2 = NEXT(vkAcquireNextImage2KHR),
+        .device_idle = NEXT(vkDeviceWaitIdle),
     };
     bool stored = false;
     pthread_mutex_lock(&lock);
@@ -681,6 +756,13 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL memory_get_device_proc(VkDevice handle,
         {"vkInvalidateMappedMemoryRanges", (PFN_vkVoidFunction)invalidate},
     };
     struct device device = find(handle);
+    if (stats_wanted()) {
+        if (!strcmp(name, "vkQueuePresentKHR") && device.present) return (PFN_vkVoidFunction)present_spike;
+        if (!strcmp(name, "vkAcquireNextImageKHR") && device.acquire) return (PFN_vkVoidFunction)acquire_spike;
+        if (!strcmp(name, "vkAcquireNextImage2KHR") && device.acquire2) return (PFN_vkVoidFunction)acquire2_spike;
+        if (!strcmp(name, "vkQueueWaitIdle") && device.wait_idle) return (PFN_vkVoidFunction)queue_idle_spike;
+        if (!strcmp(name, "vkDeviceWaitIdle") && device.device_idle) return (PFN_vkVoidFunction)device_idle_spike;
+    }
     if (device.adds_divisor && !strcmp(name, "vkCreateGraphicsPipelines")) return (PFN_vkVoidFunction)create_pipelines;
     if (device.is_opengl && keep_wanted()) {
         static const struct {

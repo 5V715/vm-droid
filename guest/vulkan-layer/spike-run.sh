@@ -19,8 +19,8 @@ if [ -n "$desk" ]; then
 fi
 echo "spike: WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset} GLASSVM_GPU_MODE=${GLASSVM_GPU_MODE:-unset} layer=${GLASSVM_VK_LAYER:-unset}"
 
-for tool in gcc make; do
-    command -v $tool >/dev/null || { echo "spike: installing build tools"; sudo apt-get update -qq && sudo apt-get install -y -qq gcc make libvulkan-dev; break; }
+for tool in gcc make strace; do
+    command -v $tool >/dev/null || { echo "spike: installing build tools"; sudo apt-get update -qq && sudo apt-get install -y -qq gcc make libvulkan-dev strace >/dev/null; break; }
 done
 [ -e /usr/include/vulkan/vulkan.h ] || sudo apt-get install -y -qq libvulkan-dev
 command -v es2gears_wayland >/dev/null || sudo apt-get install -y -qq mesa-utils
@@ -36,10 +36,19 @@ sudo cp "$here/libglassvm_gpu_apps.so" "$installed"
 run() {
     echo "=== $1 ==="
     shift
-    env "$@" GLASSVM_VK_STATS=1 timeout 12 es2gears_wayland 2>&1 | grep -E "vkstats|FPS|rror"
+    env "$@" GLASSVM_VK_STATS=1 timeout 9 stdbuf -oL es2gears_wayland 2>&1 | grep -E "vkstats|FPS|rror" | tail -n 5
 }
 run "as it is"
-run "no cleaning after waits" GLASSVM_VK_SKIP=waits
-run "no cleaning at all" GLASSVM_VK_SKIP=all
-run "as it is, without frame pacing" vblank_mode=0
-run "no cleaning at all, without frame pacing" GLASSVM_VK_SKIP=all vblank_mode=0
+run "without frame pacing" vblank_mode=0
+
+echo "=== where the program waits (system calls by wall time, 8 s, with frame pacing) ==="
+timeout 8 strace -f -c -w -o "$HOME/spike-strace.txt" es2gears_wayland >/dev/null 2>&1
+head -n 14 "$HOME/spike-strace.txt"
+
+echo "=== which calls to the GPU device (ioctl) take long: the 12 slowest of 8 s ==="
+timeout 8 strace -f -T -e trace=ioctl,poll,ppoll,futex -o "$HOME/spike-calls.txt" es2gears_wayland >/dev/null 2>&1
+sed -E 's/^([0-9]+) +//' "$HOME/spike-calls.txt" | awk -F'<' '{t=$NF; sub(/>.*/,"",t); print t, $0}' | sort -rn | head -n 12 | cut -c1-200
+echo "=== how many of each ==="
+sed -E 's/^([0-9]+) +//; s/\(.*//' "$HOME/spike-calls.txt" | sort | uniq -c | sort -rn | head -n 6
+echo "=== ioctl requests seen ==="
+grep -o 'ioctl([0-9]*, [A-Z_a-z0-9x()|, ]*' "$HOME/spike-calls.txt" | sed -E 's/ioctl\([0-9]+, //; s/,.*//' | sort | uniq -c | sort -rn | head -n 8
