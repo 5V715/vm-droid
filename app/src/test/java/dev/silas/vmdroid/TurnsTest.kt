@@ -13,7 +13,7 @@ class TurnsTest {
     private val calls = mutableListOf<String>()
 
     private fun bridge(name: String) = object : ControlBridge {
-        override fun onOpen(micWanted: (Boolean) -> Unit, guestText: (String) -> Unit) {
+        override fun onOpen(micWanted: (Boolean) -> Unit, guestText: (String?) -> Unit) {
             calls += "$name open"
         }
 

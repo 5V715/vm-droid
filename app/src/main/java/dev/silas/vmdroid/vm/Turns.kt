@@ -28,7 +28,7 @@ internal class Turns {
  * which it calls things that use that.
  */
 internal class TurnBridge(private val turn: Turns.Turn, private val bridge: ControlBridge) : ControlBridge {
-    override fun onOpen(micWanted: (Boolean) -> Unit, guestText: (String) -> Unit) {
+    override fun onOpen(micWanted: (Boolean) -> Unit, guestText: (String?) -> Unit) {
         if (turn.isCurrent) bridge.onOpen(micWanted, guestText)
     }
 

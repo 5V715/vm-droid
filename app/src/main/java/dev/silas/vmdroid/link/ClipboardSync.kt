@@ -18,8 +18,8 @@ class ClipboardSync(
     private var usable = true
     private var last: String? = null
 
-    /** Sends a text to the browser, without waiting. Null while there is none. */
-    private var browser: ((String) -> Unit)? = null
+    /** Sends a text to the browser, without waiting, see [connect]. Null while there is none. */
+    private var browser: ((String?) -> Unit)? = null
 
     /** Linux's last text while no browser was there to get it. */
     private var forBrowser: String? = null
@@ -35,8 +35,9 @@ class ClipboardSync(
         usable = true
     }
 
+    /** [toBrowser] gets each text for the browser, and null when one that it may still hold is outdated. */
     @Synchronized
-    fun connect(toBrowser: (String) -> Unit) {
+    fun connect(toBrowser: (String?) -> Unit) {
         browser = toBrowser
         forBrowser?.let(toBrowser)
         forBrowser = null
@@ -52,6 +53,7 @@ class ClipboardSync(
         if (!takes(text)) return
         // Either way it is newer than what waits for either side.
         forBrowser = null
+        browser?.invoke(null)
         forLinux = null
         if (text == last) return
         if (usable && toLinux(text)) last = text else forLinux = text

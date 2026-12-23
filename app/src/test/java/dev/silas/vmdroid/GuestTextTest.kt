@@ -1,5 +1,7 @@
 package dev.silas.vmdroid
 
+import dev.silas.vmdroid.link.ClipboardSync
+import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.stream.GuestText
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -43,6 +45,45 @@ class GuestTextTest {
         texts.retry()
         texts.retry()
         assertEquals(listOf("new"), delivered)
+    }
+
+    /** The computer has a newer text by then, which this one must not replace. */
+    @Test
+    fun aTextThatWaitsIsDroppedWhenTheBrowserSendsANewerOne() {
+        val clipboard = ClipboardSync { true }
+        clipboard.start()
+        clipboard.connect(texts::set)
+        takes = false
+        clipboard.fromLinux("from Linux")
+        runPosts()
+        clipboard.fromBrowser("newer, from the computer")
+        takes = true
+        texts.retry()
+        assertEquals(emptyList<String>(), delivered)
+        // Also one that has not even been tried.
+        clipboard.fromLinux("from Linux again")
+        clipboard.fromBrowser("newer again")
+        runPosts()
+        assertEquals(emptyList<String>(), delivered)
+        clipboard.fromLinux("the newest")
+        runPosts()
+        assertEquals(listOf("the newest"), delivered)
+    }
+
+    /** Such a text does not reach Linux, so Linux's own is still the last. */
+    @Test
+    fun aTextFromTheBrowserThatIsRefusedDropsNothing() {
+        val clipboard = ClipboardSync { true }
+        clipboard.start()
+        clipboard.connect(texts::set)
+        takes = false
+        clipboard.fromLinux("from Linux")
+        runPosts()
+        clipboard.fromBrowser("")
+        clipboard.fromBrowser("x".repeat(Protocol.CLIPBOARD_LIMIT + 1))
+        takes = true
+        texts.retry()
+        assertEquals(listOf("from Linux"), delivered)
     }
 
     /** The guest does not wait for the connection's thread. */

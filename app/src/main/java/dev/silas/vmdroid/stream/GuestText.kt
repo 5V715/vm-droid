@@ -14,11 +14,11 @@ internal class GuestText(
     private var waiting: String? = null
     private var posted = false
 
-    /** From any thread. */
-    fun set(text: String) {
+    /** From any thread. Null if the browser has sent a newer text: the one that waits must not replace that. */
+    fun set(text: String?) {
         synchronized(this) {
             waiting = text
-            if (posted) return
+            if (text == null || posted) return
             posted = true
         }
         post(::flush)

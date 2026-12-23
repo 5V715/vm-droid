@@ -15,7 +15,7 @@ class ClipboardSyncTest {
     @Before
     fun start() = sync.start()
 
-    private fun open() = sync.connect { browser.add(it) }
+    private fun open() = sync.connect { if (it != null) browser.add(it) }
 
     @Test
     fun `passes texts both ways without echo`() {

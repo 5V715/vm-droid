@@ -53,7 +53,7 @@ class BrowserControlTest {
     @Before
     fun open() {
         clipboard.start()
-        control.onOpen({ micWanted += it }) { toBrowser += ClipboardParts.forBrowser(it) }
+        control.onOpen({ micWanted += it }) { if (it != null) toBrowser += ClipboardParts.forBrowser(it) }
     }
 
     /** Whether the browser's microphone is on: Linux listens, and 20 ms are heard. */
@@ -207,7 +207,7 @@ class BrowserControlTest {
         control.onClose()
         clipboard.fromLinux("nobody there")
         assertEquals(0, toBrowser.size)
-        control.onOpen({}) { toBrowser += ClipboardParts.forBrowser(it) }
+        control.onOpen({}) { if (it != null) toBrowser += ClipboardParts.forBrowser(it) }
         assertEquals(
             listOf(Protocol.encode(Protocol.GUEST_CLIPBOARD, "nobody there".toByteArray()).toList()),
             toBrowser.map { it.toList() },
