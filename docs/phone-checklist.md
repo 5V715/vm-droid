@@ -5,10 +5,12 @@ if a step fails, note what the screen says and use Log, then Copy log.
 
 ## First run, step by step
 
-Needs `app-debug.apk`, `vm-droid-guest.zip` on the phone, a computer with ADB, and a computer with a
+Needs `vm-droid.apk`, `vm-droid-guest.zip` on the phone, a computer with ADB, and a computer with a
 browser on the same Wi-Fi.
 
-1. [ ] Install and open the app. It says "Linux is off", Start is greyed out, and a list shows what is missing.
+1. [ ] If an earlier build (from `app-debug.apk`) is installed: copy what you need out of Linux, then
+        `adb uninstall dev.silas.vmdroid`. This erases Linux. Without it, `adb install vm-droid.apk` is refused.
+        Install `vm-droid.apk` and open the app. It says "Linux is off", Start is greyed out, and a list shows what is missing.
 2. [ ] Run the ADB commands from the list on the computer, force-stop the app, open it again. The list is gone.
 3. [ ] With no fingerprint set up on the phone, the screen explains that one is needed. "Set up fingerprint" opens
        Android's settings; back in the app the explanation is gone. (Skip this if there is a fingerprint already.)
@@ -57,6 +59,7 @@ browser on the same Wi-Fi.
 
 ## Single checks
 
+- [ ] `adb shell run-as dev.silas.vmdroid ls` is refused ("package not debuggable").
 - [ ] The logo (a phone inside a screen) shows on the launcher icon without cut corners, follows the wallpaper colours with themed icons on, is legible as the notification icon in the status bar, and is the browser tab's icon.
 - [ ] Creating or opening the disk key shows the fingerprint prompt ("Unlock Linux").
 - [ ] Cancelling the prompt keeps the VM off.
@@ -77,7 +80,8 @@ browser on the same Wi-Fi.
       and for the usual mode.
 - [ ] A crash in the first 60 s after the disk opened does not ask for the fingerprint, a later one does. With Graphics on
       Automatic, after "Try failed GPU modes again": the Log shows several "starting with …" lines after a single prompt. To
-      force a crash later, run `adb shell run-as dev.silas.vmdroid pkill crosvm` more than a minute after the desktop came up
+      force a crash later, use the debug build ("VM Droid (debug)", with its own setup and Linux; shut down the other
+      one first) and run `adb shell run-as dev.silas.vmdroid.debug pkill crosvm` more than a minute after the desktop came up
       (if Android refuses that, wait for a real crash): Linux is off, and Start asks for the fingerprint.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".

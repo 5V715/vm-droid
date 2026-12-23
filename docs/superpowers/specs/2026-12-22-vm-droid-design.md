@@ -100,6 +100,14 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   touchpad UI. Kept: `avf/`, `vm/`, `link/`, `files/`, `SharedFramebuffer`, `framebuffer.c`, `Keys`.
 - New: `web/` (the page, TypeScript, no framework, bundled with esbuild into the app's assets).
 - CI as in glass-vm: one workflow for the app, one for the guest image.
+- **Builds and signing:** the build to install is the release build: not debuggable, not shrunk (there are no
+  R8 keep rules for libwebrtc), signed with Silas's own key. The key is not in the repository; CI gets it from
+  the repository's secrets. The build reads it from `VMDROID_KEYSTORE`, `VMDROID_KEYSTORE_PASSWORD` and `VMDROID_KEY_ALIAS`, and
+  fails without them. CI checks the certificate's SHA-256
+  (`C5:4A:C3:EC:A2:F9:08:AE:E3:86:D8:F6:59:16:CD:06:42:12:97:A9:8A:A1:50:91:28:95:CA:5E:58:31:15:18`)
+  and uploads `vm-droid.apk`. Without the secrets, as in a fork, CI only tests and lints. The debug build is
+  for development: app id `dev.silas.vmdroid.debug`, name "VM Droid (debug)", signed with the key in the
+  repository, so it cannot be installed over the real app. Approved by Silas on 23 December 2026.
 
 ### Encrypted storage
 
@@ -313,8 +321,11 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 - In transit: HTTPS for the page and signalling, DTLS-SRTP for the stream.
 - The guest stays untrusted towards the app, as in glass-vm: every message and framebuffer field is
   checked. The browser is untrusted towards the app in the same way.
+- The installed build is not debuggable and signed with a private key: ADB's `run-as` and `adb backup` do not
+  reach the app's files, and an APK signed with another key does not install over it.
 - Not covered: a rooted or compromised phone while the VM runs; key loggers or screen capture on the
-  computer whose browser is used.
+  computer whose browser is used; an unlocked phone with USB debugging on and an authorised computer, which can
+  install other apps and read the screen; someone who has the signing key or can change the builds.
 
 ## Expected performance (to be measured on the Pixel 9a)
 

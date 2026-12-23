@@ -38,7 +38,7 @@ external display.
 ## Install
 
 1. Download `vm-droid-apk` from the latest *App* run and `vm-droid-guest` from the latest *Guest
-   image* run under **Actions** on GitHub. Unpack each download once, which gives `app-debug.apk` and
+   image* run under **Actions** on GitHub. Unpack each download once, which gives `vm-droid.apk` and
    `vm-droid-guest.zip`. Keep that second file zipped. The app says when the image is too old for it.
    A run with `glass-vm-…` downloads built glass-vm, not this app. Until milestone 1 is merged into
    `main`, take the runs of the `milestone-1` branch.
@@ -46,7 +46,7 @@ external display.
    under **Actions**, click **Run workflow** and pick the branch: `milestone-1` until it is merged,
    `main` afterwards.
 2. On the phone, turn on **USB debugging** in Android's developer options and allow your computer.
-   Then install the app: `adb install app-debug.apk`
+   Then install the app: `adb install vm-droid.apk`
 3. Allow it to run custom VMs:
 
    ```sh
@@ -62,6 +62,21 @@ external display.
 4. Copy `vm-droid-guest.zip` to the phone.
 
 While something is missing, the app lists it, with the command to run.
+
+**The signing key:** `vm-droid.apk` is signed with a private key that is not in this repository. Builds from
+forks are not signed with it. To check an APK, run `apksigner verify --print-certs vm-droid.apk` (`apksigner`
+is in the Android SDK's build tools). It must show this SHA-256 digest of the certificate, there in lower case
+and without colons:
+
+```
+C5:4A:C3:EC:A2:F9:08:AE:E3:86:D8:F6:59:16:CD:06:42:12:97:A9:8A:A1:50:91:28:95:CA:5E:58:31:15:18
+```
+
+**If you have an earlier build, from a file called `app-debug.apk`:** the first build with the new key does not
+install over it. Copy everything you need out of Linux first, because uninstalling erases Linux and
+its disk. Then run `adb uninstall dev.silas.vmdroid`, install `vm-droid.apk`, and give the two `pm grant`
+permissions of step 3 again. The hidden-API exemption (the third command) is still in place. Later builds
+install as updates.
 
 ## First start
 
@@ -251,10 +266,12 @@ transfer to a new phone leave this app's data out.
 certificate warning is accepted could relay the code and take over the session. The phone's "who is
 connected" line and the fingerprint comparison are the defence for now.
 
-**The builds are debug builds, and the encryption does not protect against that.** Someone with ADB
-access to the phone can reach into the app. The debug signing key is in this repository, so anyone who
-has it can make an APK that installs as an update over yours. Either way they can get the disk key the
-next time you confirm your fingerprint. Turn USB debugging off after the setup if you do not need it.
+**The app's build:** `vm-droid.apk` is not debuggable and is signed with a private key. So `adb shell run-as`
+and `adb backup` do not reach the app's files, no debugger can attach to it, and an APK signed with another
+key does not install over it. This does **not** protect an unlocked phone with USB debugging on and an
+authorised computer: that computer can still install other apps, read the screen, and so see the login code.
+Turn USB debugging off after the setup if you do not need it. Whoever has the signing key, or can change this
+repository's builds, can make an update that gets the disk key the next time you confirm your fingerprint.
 Install only APKs that you built or got from this repository's builds.
 
 ## Limits
@@ -318,6 +335,16 @@ Not part of this milestone: a relay, so that phones' VMs are reachable over the 
 Needs JDK 17, the Android SDK and NDK, and Node 22.
 
 - `app/`: the Android app. `./gradlew testDebugUnitTest lintDebug assembleDebug` builds the page too.
+  - The debug build is for development only. It is debuggable, and its signing key is in this repository. It
+    installs next to the real app as "VM Droid (debug)", package `dev.silas.vmdroid.debug`, with its own
+    Linux and its own permissions. Its setup list shows the commands with that name.
+  - `./gradlew assembleRelease` makes the build to install. It needs a signing key, from three environment
+    variables: `VMDROID_KEYSTORE` (path of the keystore file), `VMDROID_KEYSTORE_PASSWORD` (for the keystore
+    and the key) and `VMDROID_KEY_ALIAS`. Without them it fails. An APK signed with your own key does not
+    install over one from this repository's builds.
+  - The App workflow takes the key from the repository secrets `SIGNING_KEYSTORE_BASE64`,
+    `SIGNING_KEYSTORE_PASSWORD` and `SIGNING_KEY_ALIAS`. Without them it only runs the tests and lint, and
+    builds no APK to install.
 - `web/`: the page. `npm --prefix web ci && npm --prefix web test && npm --prefix web run build`
 - `guest/`: the Linux image.
   - `python3 -m unittest -v` in `guest/agent`.
