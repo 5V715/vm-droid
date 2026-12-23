@@ -51,10 +51,10 @@ class BrowserControl(
     private var current: Session? = null
 
     @Synchronized
-    override fun onOpen(sendToBrowser: (ByteArray) -> Unit) {
+    override fun onOpen(micWanted: (Boolean) -> Unit, sendToBrowser: (ByteArray) -> Unit) {
         current = Session()
         clipboard.connect { text -> ClipboardParts.forBrowser(text).forEach(sendToBrowser) }
-        mic.connect(sendToBrowser)
+        mic.connect(micWanted)
     }
 
     @Synchronized

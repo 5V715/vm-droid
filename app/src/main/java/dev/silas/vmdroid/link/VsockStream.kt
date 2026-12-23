@@ -57,6 +57,12 @@ interface LinkStream : Closeable {
     /** Safe from any thread. The reading thread then fails and calls [close]. */
     fun cancel()
 
+    /**
+     * Ends the connection in both directions, so that a write that waits for the guest fails. For a stream that another
+     * thread writes to, before [close]. Throws if the system does not allow it.
+     */
+    fun shutdown()
+
     /** Only once no thread reads any more. */
     override fun close()
 }
@@ -68,6 +74,14 @@ class VsockStream(private val descriptor: ParcelFileDescriptor) : LinkStream {
     override val output: OutputStream = FileOutputStream(descriptor.fileDescriptor)
 
     override fun cancel() = source.cancel()
+
+    override fun shutdown() {
+        try {
+            Os.shutdown(descriptor.fileDescriptor, OsConstants.SHUT_RDWR)
+        } catch (e: ErrnoException) {
+            throw IOException(e)
+        }
+    }
 
     override fun close() {
         runCatching { descriptor.close() }

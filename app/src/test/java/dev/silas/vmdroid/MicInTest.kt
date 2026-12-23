@@ -9,8 +9,11 @@ import java.nio.ByteBuffer
 
 class MicInTest {
     private val sent = mutableListOf<ByteArray>()
-    private val toBrowser = mutableListOf<List<Byte>>()
-    private val mic = MicIn { sent += it }
+    private val toBrowser = mutableListOf<Boolean>()
+
+    /** How many pieces had been sent at each clearing. */
+    private val cleared = mutableListOf<Int>()
+    private val mic = MicIn({ sent += it }, { cleared += sent.size })
 
     private fun wanted(value: Int) = listOf<Byte>(39, 0, 0, 0, 1, value.toByte())
 
@@ -76,17 +79,43 @@ class MicInTest {
     @Test
     fun theBrowserLearnsWhetherLinuxListensAtOnceAndOnEachChange() {
         mic.linuxListens(true)
-        mic.connect { toBrowser += it.toList() }
-        assertEquals(listOf(wanted(1)), toBrowser)
+        mic.connect { toBrowser += it }
+        assertEquals(listOf(true), toBrowser)
         mic.linuxListens(true)
         mic.linuxListens(false)
         mic.linuxListens(false)
         mic.linuxListens(true)
-        assertEquals(listOf(wanted(1), wanted(0), wanted(1)), toBrowser)
+        assertEquals(listOf(true, false, true), toBrowser)
         mic.disconnect()
         mic.linuxListens(false)
         assertEquals(3, toBrowser.size)
-        mic.connect { toBrowser += it.toList() }
-        assertEquals(wanted(0), toBrowser.last())
+        mic.connect { toBrowser += it }
+        assertEquals(false, toBrowser.last())
+    }
+
+    @Test
+    fun whatStillWaitsIsDroppedWhenEitherSideOrTheConnectionEnds() {
+        val ends = listOf({ mic.linuxListens(false) }, { mic.browserSends(false) }, { mic.disconnect() })
+        for (end in ends) {
+            mic.linuxListens(true)
+            mic.connect {}
+            mic.browserSends(true)
+            assertEquals(1, hear())
+            cleared.clear()
+            end()
+            assertEquals("after the last piece", listOf(sent.size), cleared.distinct())
+            assertEquals(0, hear())
+        }
+    }
+
+    @Test
+    fun nothingIsDroppedWhileItIsOn() {
+        mic.linuxListens(true)
+        mic.connect {}
+        mic.browserSends(true)
+        cleared.clear()
+        assertEquals(5, hear(ms = 100))
+        mic.linuxListens(true)
+        assertEquals(emptyList<Int>(), cleared)
     }
 }

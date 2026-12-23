@@ -1,6 +1,5 @@
 package dev.silas.vmdroid.stream
 
-import dev.silas.vmdroid.link.Protocol
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -73,9 +72,4 @@ internal class MicPcm(private val onPiece: (ByteArray) -> Unit) {
         val RATES = 8_000..192_000
         val CHANNELS = 1..8
     }
-}
-
-/** The MIC_WANTED message. */
-internal object MicWanted {
-    fun message(wanted: Boolean): ByteArray = Protocol.encode(Protocol.MIC_WANTED, byteArrayOf(if (wanted) 1 else 0))
 }

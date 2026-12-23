@@ -24,6 +24,7 @@ class AudioLinkTest {
         override val input = DataInputStream(ByteArrayInputStream(bytes))
         override val output = ByteArrayOutputStream()
         override fun cancel() = Unit
+        override fun shutdown() = Unit
         override fun close() = Unit
     }
 
@@ -84,18 +85,53 @@ class AudioLinkTest {
             override fun write(b: Int) = error("one write for each message")
             override fun write(b: ByteArray) {
                 writing.countDown()
-                stalled?.await()
+                stalled?.awaitLikeASocket()
+                if (broken) {
+                    end += "write failed"
+                    throw IOException("broken pipe")
+                }
                 received += Protocol.read(DataInputStream(ByteArrayInputStream(b)))
             }
         }
 
-        fun say(type: Int) {
-            speak.write(Protocol.encode(type))
+        /** An interrupt does not end a write to a socket. */
+        private fun CountDownLatch.awaitLikeASocket() {
+            var interrupted = false
+            while (count > 0) try {
+                await()
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+
+        fun say(type: Int, payload: ByteArray = ByteArray(0)) {
+            speak.write(Protocol.encode(type, payload))
             speak.flush()
         }
 
+        /** In order: "shutdown", "write failed", "close". */
+        val end = LinkedBlockingQueue<String>()
+
+        @Volatile
+        var refusesShutdown = false
+
         override fun cancel() = speak.close()
-        override fun close() = Unit
+
+        /** As the system does it: a write that waits fails. */
+        override fun shutdown() {
+            if (refusesShutdown) throw IOException("not allowed")
+            end += "shutdown"
+            broken = true
+            stalled?.countDown()
+        }
+
+        @Volatile
+        private var broken = false
+
+        override fun close() {
+            end += "close"
+        }
     }
 
     private val listening = LinkedBlockingQueue<Boolean>()
@@ -157,6 +193,54 @@ class AudioLinkTest {
             val numbers = List(11) { guest.received.poll(5, TimeUnit.SECONDS)!!.payload[0].toInt() }
             assertEquals(listOf(0) + (41..50), numbers)
             assertEquals(null, guest.received.poll(300, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun whatWaitsCanBeCleared() {
+        val stalled = CountDownLatch(1)
+        connected(Guest().also { guest = it; it.stalled = stalled }) { link ->
+            link.sendMic(piece(0))
+            assertTrue(guest.writing.await(5, TimeUnit.SECONDS))
+            for (number in 1..5) link.sendMic(piece(number))
+            link.clearMic()
+            link.sendMic(piece(6))
+            stalled.countDown()
+            // The first was being written already.
+            assertEquals(listOf(0, 6), List(2) { guest.received.poll(5, TimeUnit.SECONDS)!!.payload[0].toInt() })
+            assertEquals(null, guest.received.poll(300, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    @Test
+    fun aGuestThatHangsAndBreaksTheProtocolLeavesNoWriterBehind() =
+        connected(Guest().also { guest = it; it.stalled = CountDownLatch(1) }) { link ->
+            link.sendMic(piece(1))
+            assertTrue(guest.writing.await(5, TimeUnit.SECONDS))
+            guest.say(Protocol.HELLO)
+            assertEquals(
+                listOf("shutdown", "write failed", "close"), List(3) { guest.end.poll(5, TimeUnit.SECONDS) },
+            )
+        }
+
+    @Test
+    fun aShutdownThatTheSystemRefusesIsLoggedOnceAndTheStreamStillCloses() =
+        connected(Guest().also { guest = it; it.refusesShutdown = true }) {
+            guest.say(Protocol.HELLO)
+            assertEquals("close", guest.end.poll(5, TimeUnit.SECONDS))
+            assertEquals(log.toString(), 1, log.count { "shut down" in it })
+        }
+
+    @Test
+    fun aMicrophoneMessageWithContentEndsTheConnection() {
+        for (type in listOf(Protocol.MIC_ON, Protocol.MIC_OFF)) {
+            log.clear()
+            listening.clear()
+            connected(Guest().also { guest = it }) {
+                guest.say(type, byteArrayOf(1))
+                assertEquals(false, listening.poll(5, TimeUnit.SECONDS))
+                assertEquals("$type", "close", generateSequence { guest.end.poll(5, TimeUnit.SECONDS) }.first { it == "close" })
+            }
         }
     }
 

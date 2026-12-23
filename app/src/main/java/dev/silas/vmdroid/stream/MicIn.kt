@@ -15,42 +15,52 @@ import java.nio.ByteBuffer
 class MicIn(
     /** Takes 20 ms, see [MicPcm]. Must not block. */
     private val send: (ByteArray) -> Unit,
+    /** Drops what [send] took and has not passed on yet. Must not block. */
+    private val clear: () -> Unit,
 ) : AudioTrackSink {
     private val pcm = MicPcm { send(it) }
     private var listens = false
     private var browserSends = false
 
     /** Set while a browser is connected. */
-    private var toBrowser: ((ByteArray) -> Unit)? = null
+    private var toBrowser: ((Boolean) -> Unit)? = null
 
     /** Whether a program in Linux listens. */
     @Synchronized
     fun linuxListens(listens: Boolean) {
         if (listens == this.listens) return
         this.listens = listens
-        pcm.reset()
-        toBrowser?.invoke(MicWanted.message(listens))
+        switched()
+        toBrowser?.invoke(listens)
     }
 
-    /** [sendToBrowser] gets whether Linux listens, now and on each change. It must not block. */
+    /** [tellBrowser] gets whether Linux listens, now and on each change. It must not block. */
     @Synchronized
-    fun connect(sendToBrowser: (ByteArray) -> Unit) {
-        toBrowser = sendToBrowser
+    fun connect(tellBrowser: (Boolean) -> Unit) {
+        toBrowser = tellBrowser
         browserSends = false
-        sendToBrowser(MicWanted.message(listens))
+        switched()
+        tellBrowser(listens)
     }
 
     /** What the browser says about its microphone. */
     @Synchronized
     fun browserSends(on: Boolean) {
         browserSends = on && toBrowser != null
-        pcm.reset()
+        switched()
     }
 
     @Synchronized
     fun disconnect() {
         toBrowser = null
         browserSends = false
+        switched()
+    }
+
+    /** Sound of before must not turn up in a later recording. */
+    private fun switched() {
+        pcm.reset()
+        if (!listens || !browserSends) clear()
     }
 
     /** On a thread of libwebrtc, every 10 ms. [data] is only valid during the call. */

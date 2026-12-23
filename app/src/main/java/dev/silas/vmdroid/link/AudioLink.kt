@@ -24,6 +24,9 @@ class AudioLink(
 
     @Volatile
     private var connected = false
+
+    /** Only used on [worker]. */
+    private var shutdownLogged = false
     private val mic = ArrayBlockingQueue<ByteArray>(MIC_PIECES)
 
     private val worker = thread(start = false, name = "audio-link", isDaemon = true) { run() }
@@ -39,6 +42,9 @@ class AudioLink(
         while (!mic.offer(pcm)) mic.poll()
         return true
     }
+
+    /** Drops what [sendMic] took. At most the piece that is just being written still goes out. */
+    fun clearMic() = mic.clear()
 
     fun close() {
         closed = true
@@ -84,6 +90,9 @@ class AudioLink(
         try {
             while (!closed) {
                 val message = Protocol.read(stream.input)
+                if (message.type in MIC_SWITCHES && message.payload.isNotEmpty()) {
+                    throw IOException("message ${message.type} with ${message.payload.size} bytes, expected none")
+                }
                 when (message.type) {
                     Protocol.AUDIO -> {
                         onSound()
@@ -97,9 +106,20 @@ class AudioLink(
         } finally {
             connected = false
             onListening(false)
+            // A guest that hangs without reading keeps the writer waiting, and closing the stream would not wake it.
+            shutDown(stream)
             writer.interrupt()
-            // It ends by itself, unless the guest hangs without reading. Closing the stream then stops it.
             writer.join(WRITER_TIMEOUT_MS)
+        }
+    }
+
+    /** Whether Android allows this for the guest's connections is not known yet, so a refusal is logged. */
+    private fun shutDown(stream: LinkStream) {
+        try {
+            stream.shutdown()
+        } catch (e: IOException) {
+            if (!shutdownLogged) log("the sound's connection could not be shut down: ${e.message}")
+            shutdownLogged = true
         }
     }
 
@@ -118,6 +138,7 @@ class AudioLink(
     }
 
     private companion object {
+        val MIC_SWITCHES = setOf(Protocol.MIC_ON, Protocol.MIC_OFF)
         const val MIC_PIECE_BYTES = 1920
 
         /** 200 ms. */

@@ -61,7 +61,7 @@ class VmController(
     val clipboard = ClipboardSync { send(Protocol.CLIPBOARD, it.encodeToByteArray()) }
 
     /** The microphone of the browser's computer. */
-    val mic = MicIn { audioLink?.sendMic(it) }
+    val mic = MicIn({ audioLink?.sendMic(it) }, { audioLink?.clearMic() })
 
     private val mutableLog = MutableStateFlow<List<String>>(emptyList())
     val log: StateFlow<List<String>> = mutableLog

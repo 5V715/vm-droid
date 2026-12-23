@@ -32,7 +32,8 @@ class BrowserControlTest {
     private val clipboard = ClipboardSync { if (linked) sent += Protocol.CLIPBOARD to it.encodeToByteArray().toList(); linked }
     private val toBrowser = mutableListOf<ByteArray>()
     private val heard = mutableListOf<ByteArray>()
-    private val mic = MicIn { heard += it }
+    private val micWanted = mutableListOf<Boolean>()
+    private val mic = MicIn({ heard += it }, {})
 
     private val control = BrowserControl(
         clipboard = clipboard,
@@ -51,9 +52,7 @@ class BrowserControlTest {
     @Before
     fun open() {
         clipboard.start()
-        control.onOpen { toBrowser += it }
-        // It starts with whether Linux listens for a microphone, which has a test of its own.
-        toBrowser.clear()
+        control.onOpen({ micWanted += it }) { toBrowser += it }
     }
 
     /** Whether the browser's microphone is on: Linux listens, and 20 ms are heard. */
@@ -94,14 +93,11 @@ class BrowserControlTest {
 
     @Test
     fun theBrowserLearnsWhetherLinuxListens() {
-        fun wanted(value: Byte) = Protocol.encode(Protocol.MIC_WANTED, byteArrayOf(value)).toList()
-        control.onClose()
-        control.onOpen { toBrowser += it }
         mic.linuxListens(true)
-        assertEquals("when it opens, and on a change", listOf(wanted(0), wanted(1)), toBrowser.map { it.toList() })
+        assertEquals("when it opens, and on a change", listOf(false, true), micWanted)
         control.onClose()
         mic.linuxListens(false)
-        assertEquals(2, toBrowser.size)
+        assertEquals(2, micWanted.size)
     }
 
     private fun paste(text: String) = control.onMessage(Protocol.encode(Protocol.CLIPBOARD, text.toByteArray()))
@@ -185,7 +181,7 @@ class BrowserControlTest {
         begin(6)
         part("old".toByteArray())
         control.onClose()
-        control.onOpen {}
+        control.onOpen({}) {}
         part("old".toByteArray())
         end()
         assertEquals(listOf(clipped("new")), sent)
@@ -210,10 +206,10 @@ class BrowserControlTest {
         control.onClose()
         clipboard.fromLinux("nobody there")
         assertEquals(0, toBrowser.size)
-        control.onOpen { toBrowser += it }
+        control.onOpen({}) { toBrowser += it }
         assertEquals(
             listOf(Protocol.encode(Protocol.GUEST_CLIPBOARD, "nobody there".toByteArray()).toList()),
-            toBrowser.filter { it[0].toInt() != Protocol.MIC_WANTED }.map { it.toList() },
+            toBrowser.map { it.toList() },
         )
     }
 
@@ -336,7 +332,7 @@ class BrowserControlTest {
         control.onClose()
         send(Protocol.INPUT, event(EV_KEY, 30, 1))
         assertEquals("closed", emptyList<Any>(), sent)
-        control.onOpen {}
+        control.onOpen({}) {}
         control.onClose()
         assertEquals("the next connection starts with nothing held", emptyList<Any>(), sent)
     }
@@ -419,7 +415,7 @@ class BrowserControlTest {
         size(800, 600)
         size(900, 600)
         control.onClose()
-        control.onOpen {}
+        control.onOpen({}) {}
         pass(100)
         size(1000, 700)
         size(1100, 700)
@@ -446,7 +442,7 @@ class BrowserControlTest {
         assertEquals(lines.toString(), 3, lines.size)
         assertTrue(lines.toString(), lines.all { "1000" in it })
         lines.clear()
-        control.onOpen {}
+        control.onOpen({}) {}
         control.onClose()
         assertEquals(emptyList<String>(), lines)
     }
@@ -491,7 +487,7 @@ class BrowserControlTest {
         linked = false
         control.onClose()
         linked = true
-        control.onOpen {}
+        control.onOpen({}) {}
         send(Protocol.INPUT, event(EV_KEY, 30, 1))
         sent.clear()
         pass(1_000)

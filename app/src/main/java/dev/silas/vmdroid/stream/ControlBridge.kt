@@ -9,9 +9,10 @@ package dev.silas.vmdroid.stream
 interface ControlBridge {
     /**
      * The channel is open. [sendToBrowser] is safe from any thread, sends one binary message, and does
-     * nothing once this connection is gone.
+     * nothing once this connection is gone. [micWanted] tells the browser whether Linux listens for a microphone; it
+     * is safe from any thread too, and only the latest value is sure to arrive.
      */
-    fun onOpen(sendToBrowser: (ByteArray) -> Unit)
+    fun onOpen(micWanted: (Boolean) -> Unit, sendToBrowser: (ByteArray) -> Unit)
 
     /** [data] is whatever the browser sent, at most 64 KiB. Not to be trusted. */
     fun onMessage(data: ByteArray)
@@ -22,7 +23,7 @@ interface ControlBridge {
 
 /** Ignores everything. */
 object NoControl : ControlBridge {
-    override fun onOpen(sendToBrowser: (ByteArray) -> Unit) = Unit
+    override fun onOpen(micWanted: (Boolean) -> Unit, sendToBrowser: (ByteArray) -> Unit) = Unit
     override fun onMessage(data: ByteArray) = Unit
     override fun onClose() = Unit
 }

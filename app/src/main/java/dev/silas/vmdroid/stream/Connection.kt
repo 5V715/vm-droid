@@ -63,6 +63,7 @@ internal class Connection(
     private var channel: DataChannel? = null
     private var channelOpen = false
     private var dropLogged = false
+    private val micWanted = MicWanted(::onThread, ::deliver)
     private var capturer: FramebufferCapturer? = null
     private val watch = PictureWatch()
     private var stoppedBefore = false
@@ -177,6 +178,7 @@ internal class Connection(
     /** Only while connected. */
     private fun everySecond() {
         handler.postDelayed(tick, TICK_MS)
+        micWanted.retry()
         // Not before the connection is up: the picture of a still desktop comes once, and would be lost.
         val capturer = capturer ?: FramebufferCapturer(engine.egl.eglBaseContext, source.capturerObserver, ::presenterFailed)
             .also { capturer = it }
@@ -226,7 +228,7 @@ internal class Connection(
         when (channel?.state()) {
             DataChannel.State.OPEN -> if (!channelOpen) {
                 channelOpen = true
-                bridge.onOpen(::sendToBrowser)
+                bridge.onOpen(micWanted::set, ::sendToBrowser)
             }
             // The page is gone; the connection itself would notice only seconds later.
             DataChannel.State.CLOSING, DataChannel.State.CLOSED -> onEnd(this, null)
