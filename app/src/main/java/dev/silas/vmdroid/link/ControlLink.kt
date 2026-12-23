@@ -63,10 +63,9 @@ class ControlLink(
     private val connect: (Long) -> LinkStream,
     private val onGuest: (GuestInfo?) -> Unit,
     private val log: (String) -> Unit,
+    private val lines: GuestLines,
     /** Called as often as the guest likes, so it must neither wait nor keep every text. */
     private val onClipboard: (String) -> Unit = {},
-    /** Milliseconds of a clock that never goes back. */
-    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private val queue = SendQueue()
 
@@ -81,9 +80,6 @@ class ControlLink(
 
     /** Only used on [worker]. */
     private var refusalLogged = false
-
-    /** One for the whole boot: Linux could reconnect to start the count again. Used by one reader after the other. */
-    private val errors = ErrorLines(now, log)
 
     private val worker = thread(start = false, name = "control-link", isDaemon = true) { run() }
 
@@ -155,7 +151,7 @@ class ControlLink(
                 while (true) {
                     val message = Protocol.read(stream.input)
                     when (message.type) {
-                        Protocol.ERROR -> errors.add(message.payload)
+                        Protocol.ERROR -> lines.error(message.payload)
                         Protocol.GUEST_CLIPBOARD -> {
                             val text = guestClipboard(message.payload)
                             if (text != null) {
@@ -197,29 +193,5 @@ class ControlLink(
     private companion object {
         const val RETRY_MS = 500L
         const val CLOSE_TIMEOUT_MS = 3000L
-    }
-}
-
-/** Linux's own error messages in the log: each one short line, and not too many. */
-private class ErrorLines(private val now: () -> Long, private val log: (String) -> Unit) {
-    private var since = 0L
-    private var count = 0
-
-    fun add(payload: ByteArray) {
-        if (count > 0 && now() - since >= WINDOW_MS) count = 0
-        if (count == 0) since = now()
-        // Stops counting there, so that it cannot overflow.
-        if (count > MAX_LINES) return
-        if (count++ == MAX_LINES) return log("Linux: more errors are left out for a minute")
-        log("Linux: ${plainLine(payload.decodeToString(endIndex = minOf(payload.size, MAX_BYTES)), MAX_LENGTH)}")
-    }
-
-    private companion object {
-        const val WINDOW_MS = 60_000L
-        const val MAX_LINES = 10
-        const val MAX_LENGTH = 500
-
-        /** The rest would not be shown. */
-        const val MAX_BYTES = 4 * 1024
     }
 }

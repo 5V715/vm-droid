@@ -2,6 +2,7 @@ package dev.silas.vmdroid
 
 import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
+import dev.silas.vmdroid.link.GuestLines
 import dev.silas.vmdroid.link.LinkStream
 import dev.silas.vmdroid.link.Protocol
 import org.junit.After
@@ -46,9 +47,13 @@ class ControlLinkTest {
     @Volatile
     private var time = 0L
 
-    private val link = ControlLink(
+    /** One for the whole run of the VM. */
+    private val lines = GuestLines(log::add) { time }
+    private var link = boot()
+
+    private fun boot() = ControlLink(
         connect = { guests.poll() ?: throw IOException("nobody there") },
-        onGuest = { greeted.put(listOf(it)) }, log = log::add, onClipboard = clipboard::put, now = { time },
+        onGuest = { greeted.put(listOf(it)) }, log = log::add, lines = lines, onClipboard = clipboard::put,
     )
 
     @After
@@ -207,6 +212,25 @@ class ControlLinkTest {
         third.say(Protocol.ERROR, "again")
         third.settle()
         assertEquals(expected + "Linux: again", errors())
+    }
+
+    /** Automatic boots Linux again for each graphics mode that it tries. */
+    @Test
+    fun theNextBootOfTheSameRunBringsNoNewErrorLines() {
+        val first = connected()
+        repeat(20) { first.say(Protocol.ERROR, "error $it") }
+        first.settle()
+        link.close()
+        link = boot()
+        val second = connected()
+        second.say(Protocol.ERROR, "left out")
+        second.settle()
+        fun errors() = log.filter { it.startsWith("Linux: ") }
+        assertEquals(11, errors().size)
+        time += 60_000
+        second.say(Protocol.ERROR, "again")
+        second.settle()
+        assertEquals("Linux: again", errors().drop(11).single())
     }
 
     @Test

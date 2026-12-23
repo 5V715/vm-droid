@@ -19,6 +19,7 @@ import dev.silas.vmdroid.link.FileLink
 import dev.silas.vmdroid.link.CancellableInput
 import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
+import dev.silas.vmdroid.link.GuestLines
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.link.VsockStream
 import dev.silas.vmdroid.stream.MicIn
@@ -112,6 +113,7 @@ class VmController(
         }
         mutableLog.value = emptyList()
         log(DEVICE)
+        val lines = GuestLines(::log)
         thread(name = "vm") {
             var problem: String? = null
             try {
@@ -123,7 +125,7 @@ class VmController(
                     onBroken = { if (settings.graphics == GraphicsChoice.AUTO) store.markBroken(it.name) },
                     stopped = { stopRequested }, ::log,
                 )
-                problem = sequence.run { bootAndLog(settings, it, keys, sequence) }
+                problem = sequence.run { bootAndLog(settings, it, keys, sequence, lines) }
             } catch (e: Exception) {
                 problem = e.message ?: e.toString()
             } finally {
@@ -141,11 +143,13 @@ class VmController(
     }
 
     /** One boot, with what Android's own processes logged about it. */
-    private fun bootAndLog(settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence): Outcome {
+    private fun bootAndLog(
+        settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence, lines: GuestLines,
+    ): Outcome {
         mutableState.update { if (it == VmState.Stopping) it else VmState.Booting(backend) }
         val startedAt = System.currentTimeMillis()
         try {
-            return runOnce(settings, backend, keys, sequence)
+            return runOnce(settings, backend, keys, sequence, lines)
         } finally {
             // Also after a normal end: Android logs there why GPU memory was refused, for example.
             Thread.sleep(SYSTEM_LOG_DELAY_MS)
@@ -154,7 +158,9 @@ class VmController(
     }
 
     /** Runs the VM until it ends, or until it is clear that Linux can't use the GPU mode. */
-    private fun runOnce(settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence): Outcome {
+    private fun runOnce(
+        settings: VmSettings, backend: GpuBackend, keys: StartKeys, sequence: StartSequence, lines: GuestLines,
+    ): Outcome {
         val guestInfo = AtomicReference<GuestInfo>()
         val answeredAt = AtomicLong()
         // The first answer decides. Later ones may come from a desktop that restarted in software.
@@ -199,7 +205,7 @@ class VmController(
                     val active = it is VmState.Booting || it is VmState.Running
                     if (active && !rejected()) VmState.Running(backend, guest) else it
                 }
-            }, ::log, clipboard::fromLinux)
+            }, ::log, lines, clipboard::fromLinux)
             link = control
             control.start()
             files.start()
