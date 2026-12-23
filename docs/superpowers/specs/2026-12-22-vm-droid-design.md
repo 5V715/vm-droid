@@ -284,6 +284,9 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   libwebrtc ignore every other interface, such as USB tethering. The browser gets only the candidates of
   local networks (see "Where it answers"), also none with a name in place of an address. The app's log names
   the interfaces and the addresses offered.
+  The monitor also binds each socket to the network of its address. Without it, replies follow the phone's
+  default network, so the stream over Wi-Fi may fail when Wi-Fi is not the default: without internet while
+  mobile data is on, or with a VPN. The phone checklist has a step for each.
 - **The stream in the Log:** from the statistics that the app reads once a second anyway. None of it changes the stream.
   - `Stream path: ncm0 10.202.95.96:50801 udp to 10.202.95.12`: the pair of addresses in use, when the connection is up and when
     it changes, at most every 5 seconds. Four changes in 30 seconds give "Stream path keeps changing" and then 60 seconds of
@@ -297,9 +300,6 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   - `Stream is slow: …, 7% lost`: Linux drew at least 10 pictures per second for 5 seconds, and fewer than half were sent.
     `Stream recovered: …` after 10 good seconds; seconds in which the desktop is still do not count.
   - `Phone temperature: moderate`: Android's thermal status, at the start of a run of the VM and when it changes.
-  The monitor also binds each socket to the network of its address. Without it, replies follow the phone's
-  default network, so the stream over Wi-Fi may fail when Wi-Fi is not the default: without internet while
-  mobile data is on, or with a VPN. The phone checklist has a step for each.
 - **Reconnect:** the page reconnects by itself while its session is valid. The VM and its programs
   are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
   copying frames.
