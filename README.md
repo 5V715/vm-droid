@@ -321,6 +321,7 @@ the Android SDK tools on GitHub's machine. Install only APKs that you built or g
 - sound, with picture and sound sent as separate streams;
 - the clipboard;
 - the microphone, including that the phone opens no audio output for it;
+- that sound and microphone recover when Linux hangs for a while;
 - shutting down and restarting from inside Linux;
 - real encode times.
 

@@ -173,8 +173,11 @@ browser on the same Wi-Fi.
       on and Linux records, `adb shell dumpsys media.audio_flinger` lists no output track of VM Droid. (Its uid is in
       `adb shell dumpsys package dev.silas.vmdroid`; the tracks are listed by client pid and uid.) If there is one, correct the
       Microphone point of the spec.
-- [ ] Log never says "the sound's connection could not be shut down", also after Linux was shut down and started again. If it does,
-      Android refuses `shutdown` on the guest's connections, and a guest that hangs could leave one waiting thread per reconnect.
+- [ ] Sound returns, and the Log shows no growing number of repeated lines: after Linux was shut down and started again several
+      times, and after `sudo pkill -STOP -f glassvm_agent` in Linux for a minute, followed by `sudo pkill -CONT -f glassvm_agent`.
+      Do the second once with the microphone off and once while it is on and `arecord` runs.
+- [ ] After the microphone was used, the Log does not say "Android refuses to wait for it". If it does, a Linux that hangs can
+      leave one waiting thread per reconnect until the VM ends.
 - [ ] Linux's sound still plays while the microphone is on, without crackling, and the picture is no later than without it. In a call
       on loudspeakers the other side hears no echo of itself.
 - [ ] Refuse the microphone in the browser: the toolbar says "This browser did not allow the microphone." and the button is off.

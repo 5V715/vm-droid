@@ -251,7 +251,11 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   decoder's rate and channels, on a thread of libwebrtc). `setSpeakerMute(true)` is set as well, so that
   even an output opened by mistake would be silent. The app makes 48 kHz mono pieces of 20 ms and sends
   them as 8 MIC on vsock 7001, at most 200 ms waiting, only while the guest has said 22 MIC_ON and the page
-  says that its microphone is on. On `control`: 39 MIC_WANTED to the page (`u8`, whether a program in Linux
+  says that its microphone is on. If Linux does not take a piece within 2 seconds, the app closes the audio
+  connection and connects again. It waits with `poll` and writes without blocking, because Android refuses
+  `shutdown` on the VM's connections (seen on a Pixel 9a, Android 17), and closing one does not wake a
+  blocked writer. If Android refuses that waiting too, the Log says so once, and a Linux that hangs can
+  leave one waiting thread per reconnect. (Not confirmed on a phone yet.) On `control`: 39 MIC_WANTED to the page (`u8`, whether a program in Linux
   listens; when the channel opens and on a change; only the latest value counts, and it is repeated until the channel takes it) and 40 MIC_STATE from the page (`u8`, 1 on, 0 off).
   The page asks for the microphone only on a click on its button, and stops it when the connection ends or
   the tab was hidden for 60 seconds. Echo cancellation is the browser's. Nothing is recorded or logged, the
