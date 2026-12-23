@@ -112,7 +112,9 @@ internal class StreamHealth(private val now: () -> Long) {
         return null
     }
 
-    private fun changed(reading: Reading, room: Int?): Boolean {
+    private fun changed(reading: Reading, average: Int?): Boolean {
+        // Less than that can be a single odd value, after an interruption for one.
+        val room = average.takeIf { rooms.size == AVERAGED && null !in rooms }
         // What was not known at the last line is no change when it appears, but something to compare with from now on.
         saidLimitation = saidLimitation ?: reading.limitation
         saidRoom = saidRoom ?: room

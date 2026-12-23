@@ -234,4 +234,16 @@ class StreamHealthTest {
         ask(usb.copy(pair = "wifi", roomKbps = 9000), Limitation.BANDWIDTH)
         assertEquals("6750", room())
     }
+
+    @Test
+    fun afterAnInterruptionTheRoomIsComparedOnlyOnceItIsKnownFor5Seconds() {
+        feed(20, good)
+        health.connected()
+        feed(1, good.copy(roomKbps = 100))
+        feed(20, good)
+        assertEquals("one low second", listOf(10 to "Stream"), starts())
+        health.connected()
+        feed(10, good.copy(roomKbps = 100))
+        assertEquals(listOf(10 to "Stream", 46 to "Stream changed"), starts())
+    }
 }
