@@ -95,9 +95,14 @@ object Protocol {
 
     fun read(input: DataInputStream, limit: Int = MAX_MESSAGE): Message {
         val type = input.readUnsignedByte()
+        return Message(type, readPayload(input, limit))
+    }
+
+    /** What follows the type. A length over [limit] is refused before any room is made for it. */
+    fun readPayload(input: DataInputStream, limit: Int): ByteArray {
         val length = input.readInt()
         if (length !in 0..limit) throw IOException("bad message length $length")
-        return Message(type, ByteArray(length).also(input::readFully))
+        return ByteArray(length).also(input::readFully)
     }
 
     fun encode(type: Int, payload: ByteArray = ByteArray(0)): ByteArray =

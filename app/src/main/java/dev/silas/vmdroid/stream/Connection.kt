@@ -63,8 +63,8 @@ internal class Connection(
     private var closed = false
     private var channel: DataChannel? = null
     private var channelOpen = false
-    private var dropLogged = false
-    private val micWanted = MicWanted(::onThread, ::deliver)
+    private val micWanted = MicWanted(::onThread) { deliver(listOf(it)) }
+    private val guestText = GuestText(::onThread) { deliver(ClipboardParts.forBrowser(it)) }
     private var capturer: FramebufferCapturer? = null
     private val watch = PictureWatch()
     private var stoppedBefore = false
@@ -180,6 +180,7 @@ internal class Connection(
     private fun everySecond() {
         handler.postDelayed(tick, TICK_MS)
         micWanted.retry()
+        guestText.retry()
         // Not before the connection is up: the picture of a still desktop comes once, and would be lost.
         val capturer = capturer ?: FramebufferCapturer(engine.egl.eglBaseContext, source.capturerObserver, ::presenterFailed)
             .also { capturer = it }
@@ -197,7 +198,7 @@ internal class Connection(
         val stats = meter.update(members, timestampUs)
         showStats(stats)
         // One that does not fit is no loss: the next comes in a second.
-        deliver(PhoneStats.message(stats))
+        deliver(listOf(PhoneStats.message(stats)))
         (members["framesEncoded"] as? Number)?.let { watch.encoded(it.toLong()) }
     }
 
@@ -229,7 +230,7 @@ internal class Connection(
         when (channel?.state()) {
             DataChannel.State.OPEN -> if (!channelOpen) {
                 channelOpen = true
-                bridge.onOpen(micWanted::set, ::sendToBrowser)
+                bridge.onOpen(micWanted::set, guestText::set)
             }
             // The page is gone; the connection itself would notice only seconds later.
             DataChannel.State.CLOSING, DataChannel.State.CLOSED -> onEnd(this, null)
@@ -237,20 +238,14 @@ internal class Connection(
         }
     }
 
-    private fun sendToBrowser(data: ByteArray) = onThread {
-        // Linux decides how much it copies. A browser that does not take it loses texts, not the channel,
-        // which libwebrtc would close when its own buffer is full.
-        if (!deliver(data) && !dropLogged) {
-            dropLogged = true
-            log("The browser takes Linux's clipboard too slowly, some of it was dropped")
-        }
-    }
-
-    /** False if too much is waiting already. Without an open channel there is nobody to miss it. */
-    private fun deliver(data: ByteArray): Boolean {
+    /**
+     * Sends all of [messages], or nothing and returns false if too much is waiting already: libwebrtc would close
+     * the channel when its own buffer is full. Without an open channel there is nobody to miss them.
+     */
+    private fun deliver(messages: List<ByteArray>): Boolean {
         val open = channel?.takeIf { it.state() == DataChannel.State.OPEN } ?: return true
-        if (!channelTakes(open.bufferedAmount(), data.size)) return false
-        open.send(DataChannel.Buffer(ByteBuffer.wrap(data), true))
+        if (!channelTakes(open.bufferedAmount(), messages.sumOf { it.size })) return false
+        for (message in messages) open.send(DataChannel.Buffer(ByteBuffer.wrap(message), true))
         return true
     }
 

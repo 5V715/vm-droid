@@ -7,6 +7,7 @@ import dev.silas.vmdroid.link.InputEvent.Companion.EV_KEY
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_REL
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.stream.BrowserControl
+import dev.silas.vmdroid.stream.ClipboardParts
 import dev.silas.vmdroid.stream.MicIn
 import dev.silas.vmdroid.vm.DisplayMode
 import org.junit.Assert.assertEquals
@@ -52,7 +53,7 @@ class BrowserControlTest {
     @Before
     fun open() {
         clipboard.start()
-        control.onOpen({ micWanted += it }) { toBrowser += it }
+        control.onOpen({ micWanted += it }) { toBrowser += ClipboardParts.forBrowser(it) }
     }
 
     /** Whether the browser's microphone is on: Linux listens, and 20 ms are heard. */
@@ -206,7 +207,7 @@ class BrowserControlTest {
         control.onClose()
         clipboard.fromLinux("nobody there")
         assertEquals(0, toBrowser.size)
-        control.onOpen({}) { toBrowser += it }
+        control.onOpen({}) { toBrowser += ClipboardParts.forBrowser(it) }
         assertEquals(
             listOf(Protocol.encode(Protocol.GUEST_CLIPBOARD, "nobody there".toByteArray()).toList()),
             toBrowser.map { it.toList() },

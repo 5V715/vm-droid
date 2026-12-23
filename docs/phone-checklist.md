@@ -65,13 +65,14 @@ browser on the same Wi-Fi.
       notification is gone, the address no longer answers, and the Log has "Linux powered off".
 - [ ] Restart from inside Linux (`sudo reboot`), once in the first 60 s after the desktop came up and once later: both times
       the app ends at "Linux is off", the Log has "Linux restarted. …", and Start asks for the fingerprint.
-- [ ] To find out why the VM's process does not exit by itself: set Graphics to Software, start, and shut down once. In the Log,
-      "VM stopped: shut down" before "reboot: Power down" is 2 s old means that it exits in Software, so the GPU device is
-      what keeps it. Note the `system:` lines after the end, too, for Software and for the usual mode.
+- [ ] To find out why the VM's process does not exit by itself: set Graphics to Software, start, and shut down once. If the
+      Log then has "VM stopped: shut down", the process exited by itself, and the GPU device is what keeps it in the other
+      modes; "VM stopped: killed" means that the app had to end it here too. Note the `system:` lines at the end, for Software
+      and for the usual mode.
 - [ ] A crash in the first 60 s after the disk opened does not ask for the fingerprint, a later one does. With Graphics on
       Automatic, after "Try failed GPU modes again": the Log shows several "starting with …" lines after a single prompt. To
-      force a crash later, run `adb shell run-as dev.silas.vmdroid pkill crosvm` more than a minute after the
-      desktop came up: Linux is off, and Start asks for the fingerprint.
+      force a crash later, run `adb shell run-as dev.silas.vmdroid pkill crosvm` more than a minute after the desktop came up
+      (if Android refuses that, wait for a real crash): Linux is off, and Start asks for the fingerprint.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".
 - [ ] The web server starts on the phone and a browser on the same network gets the page over HTTPS (Ktor, Netty and the certificate are only tested on a desktop JVM).

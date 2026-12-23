@@ -21,6 +21,7 @@ import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.link.VsockStream
+import dev.silas.vmdroid.link.plainLine
 import dev.silas.vmdroid.stream.MicIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -181,7 +182,7 @@ class VmController(
             collect("crosvm", running.logOutput(), collectors)
             // Nothing else in the guest runs before that. A guest without its disk needs no shutdown.
             if (!openDisk(running, end, backend, keys, sequence)) return Outcome.NOT_ANSWERED.copy(byLinux = end.byLinux)
-            control = ControlLink(running::connect, { guest ->
+            control = ControlLink({ VsockStream(running.connect(it)) }, { guest ->
                 if (guest != null) {
                     // The time first: the other threads take a guest's presence to mean that it is set.
                     if (guestInfo.get() == null) answeredAt.set(System.nanoTime())
@@ -303,9 +304,9 @@ class VmController(
         thread(name = "vm-$name", isDaemon = true) {
             runCatching {
                 input.bufferedReader().forEachLine { line ->
-                    val clean = line.replace(ANSI, "").filter { it >= ' ' || it == '\t' }.trimEnd()
+                    val clean = plainLine(line, CONSOLE_CHARACTERS)
                     onLine(clean)
-                    if (clean.isNotEmpty() && "cpufreq" !in clean) log("$name: ${clean.take(500)}")
+                    if (clean.isNotEmpty() && "cpufreq" !in clean) log("$name: $clean")
                 }
             }
         }
@@ -328,6 +329,6 @@ class VmController(
         val DEVICE = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.DISPLAY}, " +
             "${Os.sysconf(OsConstants._SC_PAGESIZE) / 1024} KB pages"
         const val LOG_LINES = 5000
-        val ANSI = Regex("\u001b\\[[0-9;?]*[A-Za-z]")
+        const val CONSOLE_CHARACTERS = 500
     }
 }

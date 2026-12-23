@@ -1,0 +1,165 @@
+package dev.silas.vmdroid
+
+import dev.silas.vmdroid.link.ControlLink
+import dev.silas.vmdroid.link.GuestInfo
+import dev.silas.vmdroid.link.LinkStream
+import dev.silas.vmdroid.link.Protocol
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.IOException
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** The guest is not trusted: what it says must not end the app, fill its memory or forge lines in its log. */
+class ControlLinkTest {
+    private class Guest : LinkStream {
+        val speak = PipedOutputStream()
+        override val input = DataInputStream(PipedInputStream(speak, 4 * 1024 * 1024))
+        override val output = ByteArrayOutputStream()
+        val closed = LinkedBlockingQueue<Unit>()
+        override fun cancel() = speak.close()
+        override fun shutdown() = Unit
+        override fun close() = closed.put(Unit)
+
+        fun say(type: Int, payload: ByteArray) {
+            speak.write(Protocol.encode(type, payload))
+            speak.flush()
+        }
+
+        fun say(type: Int, text: String) = say(type, text.encodeToByteArray())
+    }
+
+    private val guests = LinkedBlockingQueue<Guest>()
+    private val greeted = LinkedBlockingQueue<List<GuestInfo?>>()
+    private val clipboard = LinkedBlockingQueue<String>()
+    private val log = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    private var time = 0L
+
+    private val link = ControlLink(
+        connect = { guests.poll() ?: throw IOException("nobody there") },
+        onGuest = { greeted.put(listOf(it)) }, log = log::add, onClipboard = clipboard::put, now = { time },
+    )
+
+    @After
+    fun close() = link.close()
+
+    private fun hello(renderer: String = "llvmpipe") =
+        """{"renderer": "$renderer", "accelerated": true, "version": 28, "image": 28}"""
+
+    private fun guest() = Guest().also(guests::put)
+    private fun greeting(): GuestInfo? = greeted.poll(5, TimeUnit.SECONDS)!!.single()
+
+    /** A connected guest, and nothing of the greeting left to look at. */
+    private fun connected(): Guest {
+        val guest = guest()
+        guest.say(Protocol.HELLO, hello())
+        link.start()
+        assertEquals(GuestInfo("llvmpipe", accelerated = true, version = 28, image = 28), greeting())
+        return guest
+    }
+
+    /** Everything said before has been handled once this arrives. */
+    private fun Guest.settle() {
+        say(Protocol.GUEST_CLIPBOARD, "settled")
+        while (clipboard.poll(5, TimeUnit.SECONDS)!! != "settled") Unit
+    }
+
+    /** The link gives up [bad], and goes on with the next one. */
+    private fun assertRefused(bad: Guest) {
+        link.start()
+        assertEquals(Unit, bad.closed.poll(5, TimeUnit.SECONDS))
+        assertNull(greeted.poll())
+        guest().say(Protocol.HELLO, hello())
+        assertEquals("llvmpipe", greeting()?.renderer)
+    }
+
+    @Test
+    fun aGreetingThatIsTooLongIsRefusedFromItsLengthAlone() {
+        // The rest never comes: nobody may wait for it.
+        val bad = guest().also { it.speak.write(byteArrayOf(16, 0, 0, 0x10, 1)) }
+        assertRefused(bad)
+        assertEquals(log.toString(), 1, log.count { it == "Linux's greeting was refused: bad message length 4097" })
+    }
+
+    @Test
+    fun aDeeplyNestedGreetingEndsOnlyTheConnection() {
+        assertRefused(guest().also { it.say(Protocol.HELLO, """{"renderer": """ + "[".repeat(4_000)) })
+        assertTrue(log.toString(), "Linux's greeting was refused: it is malformed" in log)
+    }
+
+    /** The parser's messages quote what they could not read. */
+    @Test
+    fun aMalformedGreetingIsNotQuotedAndLoggedOnce() {
+        val bad = List(3) { guest().also { it.say(Protocol.HELLO, """{"renderer": secret stuff""") } }
+        assertRefused(bad[0])
+        for (other in bad.drop(1)) assertEquals(Unit, other.closed.poll(5, TimeUnit.SECONDS))
+        assertEquals(log.toString(), 1, log.count { "greeting" in it })
+        assertTrue(log.none { "secret" in it })
+    }
+
+    @Test
+    fun theRenderersNameIsOneShortLine() {
+        val guest = guest()
+        guest.say(Protocol.HELLO, hello("Mali\\nWeb certificate SHA-256: 00\\u2028\\u001b[31m" + "x".repeat(2_000)))
+        link.start()
+        val renderer = greeting()!!.renderer
+        assertEquals("MaliWeb certificate SHA-256: 00" + "x".repeat(69), renderer)
+    }
+
+    @Test
+    fun anErrorIsOneShortLine() {
+        val guest = connected()
+        guest.say(Protocol.ERROR, "first\nWeb certificate SHA-256: 00\r\u001b[2K\u0085\u202e\u0000end")
+        guest.say(Protocol.ERROR, "y".repeat(1_000_000))
+        guest.say(Protocol.ERROR, byteArrayOf(0xff.toByte(), 65))
+        guest.settle()
+        assertEquals(listOf("Linux: firstWeb certificate SHA-256: 00end", "Linux: " + "y".repeat(500), "Linux: \ufffdA"), log)
+    }
+
+    @Test
+    fun aFloodOfErrorsIsCutShortUntilAMinuteHasPassed() {
+        val guest = connected()
+        repeat(1_000) { guest.say(Protocol.ERROR, "error $it") }
+        guest.settle()
+        val expected = (0..9).map { "Linux: error $it" } + "Linux: more errors are left out for a minute"
+        assertEquals(expected, log)
+        time += 59_999
+        guest.say(Protocol.ERROR, "still")
+        guest.settle()
+        assertEquals(expected, log)
+        time += 1
+        guest.say(Protocol.ERROR, "again")
+        guest.settle()
+        assertEquals(expected + "Linux: again", log)
+    }
+
+    @Test
+    fun aClipboardTextThatIsTooLongIsDroppedAndLoggedOnce() {
+        val guest = connected()
+        repeat(5) { guest.say(Protocol.GUEST_CLIPBOARD, ByteArray(Protocol.CLIPBOARD_LIMIT + 1) { 97 }) }
+        guest.settle()
+        assertEquals(listOf("Dropped from Linux: a clipboard text that is too long or not UTF-8"), log)
+    }
+
+    @Test
+    fun aLostConnectionIsReported() {
+        val guest = connected()
+        guest.speak.write(byteArrayOf(17, 0x7f, 0, 0, 0))
+        guest.speak.flush()
+        assertNull(greeting())
+        assertEquals(Unit, guest.closed.poll(5, TimeUnit.SECONDS))
+        assertEquals(listOf("guest connection lost: the guest closed it"), log)
+        assertFalse(link.send(Protocol.STOP))
+    }
+}
