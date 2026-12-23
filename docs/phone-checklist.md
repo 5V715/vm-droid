@@ -127,6 +127,12 @@ browser on the same Wi-Fi.
       after the tab was hidden for a minute.
 - [ ] While the microphone is on, nothing of it is heard from the phone's speaker, also with the phone's volume turned up, the phone
       shows no microphone indicator, and its privacy dashboard lists no microphone use by VM Droid.
+- [ ] The same with a tool, because the app also mutes what it would play, so silence alone proves little: while the microphone is
+      on and Linux records, `adb shell dumpsys media.audio_flinger` lists no output track of VM Droid. (Its uid is in
+      `adb shell dumpsys package dev.silas.vmdroid`; the tracks are listed by client pid and uid.) If there is one, correct the
+      Microphone point of the spec.
+- [ ] Log never says "the sound's connection could not be shut down", also after Linux was shut down and started again. If it does,
+      Android refuses `shutdown` on the guest's connections, and a guest that hangs could leave one waiting thread per reconnect.
 - [ ] Linux's sound still plays while the microphone is on, without crackling, and the picture is no later than without it. In a call
       on loudspeakers the other side hears no echo of itself.
 - [ ] Refuse the microphone in the browser: the toolbar says "This browser did not allow the microphone." and the button is off.

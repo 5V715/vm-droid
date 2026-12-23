@@ -211,14 +211,14 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   `sendrecv` from the start with no track, and the phone answers `sendrecv`, so switching the microphone on
   is only a `replaceTrack`: a second offer would replace the whole connection. Outcome of the spike, from
   the bytecode and the native code of `io.github.webrtc-sdk:android:150.7871.10`: with
-  `PeerConnection.setAudioPlayout(false)`, set before the offer is taken in, libwebrtc makes no
-  `android.media.AudioTrack` at all, and a timer of its own asks for the received sound every 10 ms
-  instead. An `AudioTrackSink` on the receiver's track therefore still gets it (16-bit PCM in the
+  `PeerConnection.setAudioPlayout(false)`, set before the offer is taken in, libwebrtc should make no
+  `android.media.AudioTrack` at all, and a timer of its own should ask for the received sound every 10 ms
+  instead. (Not confirmed on a phone yet; the phone checklist has the check.) An `AudioTrackSink` on the receiver's track therefore still gets it (16-bit PCM in the
   decoder's rate and channels, on a thread of libwebrtc). `setSpeakerMute(true)` is set as well, so that
   even an output opened by mistake would be silent. The app makes 48 kHz mono pieces of 20 ms and sends
   them as 8 MIC on vsock 7001, at most 200 ms waiting, only while the guest has said 22 MIC_ON and the page
   says that its microphone is on. On `control`: 39 MIC_WANTED to the page (`u8`, whether a program in Linux
-  listens; when the channel opens and on each change) and 40 MIC_STATE from the page (`u8`, 1 on, 0 off).
+  listens; when the channel opens and on a change; only the latest value counts, and it is repeated until the channel takes it) and 40 MIC_STATE from the page (`u8`, 1 on, 0 off).
   The page asks for the microphone only on a click on its button, and stops it when the connection ends or
   the tab was hidden for 60 seconds. Echo cancellation is the browser's. Nothing is recorded or logged, the
   phone's own microphone stays closed, and the app has no `RECORD_AUDIO`.
