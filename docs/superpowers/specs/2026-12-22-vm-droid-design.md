@@ -138,8 +138,8 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   overwrites it 60 seconds after the guest reported the disk open, or when the start has failed. The clock
   does not depend on anything that the guest says later, and starts anew with each boot of that sequence
   that opens the disk; a boot that has not opened its disk yet keeps the key until it ends. Any later boot
-  needs the person again, and so does a reboot from inside Linux at any time, also in the first 60 seconds. Automatic may end in software rendering as
-  in glass-vm: allowed, but always shown.
+  needs the person again, and so does a reboot from inside Linux at any time, also in the first 60 seconds.
+  Automatic may end in software rendering as in glass-vm: allowed, but always shown.
 - **Recovery key:** at install the app also generates a recovery key (160 bits, shown once as groups
   of letters and digits, with the advice to store it in a password manager). It is a second LUKS key
   slot with argon2id. "Unlock with recovery key" in the app (typed on the phone, never in the
