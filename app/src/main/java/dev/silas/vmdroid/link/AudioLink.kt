@@ -26,6 +26,9 @@ class AudioLink(
     private var connected = false
 
     /** Only used on [worker]. */
+    private val lines = SoundLines(log)
+
+    /** Only used on [worker]. */
     private var shutdownLogged = false
     private val mic = ArrayBlockingQueue<ByteArray>(MIC_PIECES)
 
@@ -54,25 +57,19 @@ class AudioLink(
     }
 
     private fun run() {
-        var lastProblem: String? = null
         while (!closed) {
             try {
                 if (ready()) {
                     connect(Protocol.AUDIO_PORT).use { stream ->
                         current = stream
-                        serve(stream) {
-                            if (lastProblem != "") log("sound is connected")
-                            lastProblem = ""
-                        }
+                        serve(stream)
                     }
                 }
             } catch (_: InterruptedException) {
                 break
             } catch (e: Exception) {
-                // Sound is optional, so a problem is logged once and never stops the VM.
-                val problem = e.message ?: e.toString()
-                if (!closed && problem != lastProblem) log("no sound: $problem")
-                lastProblem = problem
+                // Sound is optional, so a problem never stops the VM.
+                if (!closed) lines.failed(e)
             }
             try {
                 if (!closed) Thread.sleep(RETRY_MS)
@@ -83,7 +80,7 @@ class AudioLink(
     }
 
     /** Until the connection ends, which throws. */
-    private fun serve(stream: LinkStream, onSound: () -> Unit) {
+    private fun serve(stream: LinkStream) {
         mic.clear()
         connected = true
         val writer = thread(name = "audio-link-mic", isDaemon = true) { writeMic(stream) }
@@ -95,7 +92,7 @@ class AudioLink(
                 }
                 when (message.type) {
                     Protocol.AUDIO -> {
-                        onSound()
+                        lines.connected()
                         onPcm(message.payload)
                     }
                     Protocol.MIC_ON -> onListening(true)
