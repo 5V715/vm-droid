@@ -104,6 +104,52 @@ static struct buffer *buffers[LISTS];
 static int buffers_with_image_data, mapped_buffers;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* ---- spike: GLASSVM_VK_STATS=1 prints once a second where the time goes; GLASSVM_VK_SKIP=polls|waits|all
+ * leaves cache cleaning out (polls: after status polls; waits: after every wait; all: also before submits). */
+#include <time.h>
+static struct {
+    uint64_t since, submits, submit_ns, submit_clean_ns, submit_clean_bytes;
+    uint64_t waits, polls, wait_ns, wait_clean_ns, wait_clean_bytes, skipped;
+    uint64_t flushes, flush_bytes, flush_ns, invalidates, invalidate_bytes, invalidate_ns, copies;
+} stats;
+static __thread uint64_t *clean_ns_into, *clean_bytes_into;
+static uint64_t now_ns(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+static int stats_wanted(void) {
+    static int wanted = -1;
+    if (wanted < 0) wanted = getenv("GLASSVM_VK_STATS") && *getenv("GLASSVM_VK_STATS") == '1';
+    return wanted;
+}
+/* 0 nothing, 1 polls, 2 waits, 3 all */
+static int skip_level(void) {
+    static int level = -1;
+    if (level < 0) {
+        const char *value = getenv("GLASSVM_VK_SKIP");
+        level = !value ? 0 : !strcmp(value, "polls") ? 1 : !strcmp(value, "waits") ? 2 : !strcmp(value, "all") ? 3 : 0;
+    }
+    return level;
+}
+static void stats_tick(void) {
+    if (!stats_wanted()) return;
+    uint64_t now = now_ns();
+    if (!stats.since) stats.since = now;
+    if (now - stats.since < 1000000000ull) return;
+    fprintf(stderr,
+            "vkstats %.1fs: submits=%llu drv=%.1fms clean=%.1fms/%.1fMB | waits=%llu polls=%llu drv=%.1fms clean=%.1fms/%.1fMB skipped=%llu"
+            " | flush=%llu %.1fms/%.1fMB inval=%llu %.1fms/%.1fMB | copies=%llu imgbufs=%d mapped=%d\n",
+            (now - stats.since) / 1e9, (unsigned long long)stats.submits, stats.submit_ns / 1e6, stats.submit_clean_ns / 1e6,
+            stats.submit_clean_bytes / 1048576.0, (unsigned long long)stats.waits, (unsigned long long)stats.polls,
+            stats.wait_ns / 1e6, stats.wait_clean_ns / 1e6, stats.wait_clean_bytes / 1048576.0, (unsigned long long)stats.skipped,
+            (unsigned long long)stats.flushes, stats.flush_ns / 1e6, stats.flush_bytes / 1048576.0,
+            (unsigned long long)stats.invalidates, stats.invalidate_ns / 1e6, stats.invalidate_bytes / 1048576.0,
+            (unsigned long long)stats.copies, buffers_with_image_data, mapped_buffers);
+    memset(&stats, 0, sizeof stats);
+    stats.since = now;
+}
+
 static void *key_of(const void *handle) { return *(void *const *)handle; }
 
 static struct device find(VkDevice handle) {
@@ -165,8 +211,10 @@ static void clean_range(VkDevice device, VkDeviceMemory handle, VkDeviceSize off
     const struct memory *memory = *link_to(device, handle);
     if (!memory || !memory->start || offset >= memory->size) return;
     if (size > memory->size - offset) size = memory->size - offset;
+    uint64_t began = clean_ns_into ? now_ns() : 0;
     if (memory->real) update_copy(memory, offset, size);
     else clean_caches(memory->start + offset, size);
+    if (clean_ns_into) *clean_ns_into += now_ns() - began, *clean_bytes_into += size;
 }
 
 /* The buffer that this range starts in. Needs the lock. */
@@ -186,6 +234,9 @@ static void forget_mapping(struct buffer *buffer) {
 static VKAPI_ATTR VkResult VKAPI_CALL flush(VkDevice device, uint32_t count, const VkMappedMemoryRange *ranges) {
     bool is_opengl = find(device).is_opengl;
     pthread_mutex_lock(&lock);
+    stats_tick();
+    stats.flushes++;
+    clean_ns_into = &stats.flush_ns, clean_bytes_into = &stats.flush_bytes;
     for (uint32_t i = 0; i < count; i++) {
         struct buffer *buffer = is_opengl ? buffer_at(device, &ranges[i]) : NULL;
         VkDeviceSize size = ranges[i].size;
@@ -204,6 +255,9 @@ static VKAPI_ATTR VkResult VKAPI_CALL flush(VkDevice device, uint32_t count, con
 static VKAPI_ATTR VkResult VKAPI_CALL invalidate(VkDevice device, uint32_t count, const VkMappedMemoryRange *ranges) {
     bool is_opengl = find(device).is_opengl;
     pthread_mutex_lock(&lock);
+    stats_tick();
+    stats.invalidates++;
+    clean_ns_into = &stats.invalidate_ns, clean_bytes_into = &stats.invalidate_bytes;
     for (uint32_t i = 0; i < count; i++) {
         VkDeviceSize start = ranges[i].offset, end = ranges[i].size == VK_WHOLE_SIZE ? VK_WHOLE_SIZE : start + ranges[i].size;
         clean_range(device, ranges[i].memory, start, ranges[i].size);
@@ -235,8 +289,11 @@ static struct device before_submit(VkQueue queue) {
     VkDevice device = (VkDevice)queue;
     struct device next = find(device);
     pthread_mutex_lock(&lock);
-    if (cleans_everything(&next)) clean_everything(device);
-    for (int i = 0; mapped_buffers && i < LISTS; i++)
+    stats_tick();
+    stats.submits++;
+    clean_ns_into = &stats.submit_clean_ns, clean_bytes_into = &stats.submit_clean_bytes;
+    if (skip_level() < 3 && cleans_everything(&next)) clean_everything(device);
+    for (int i = 0; skip_level() < 3 && mapped_buffers && i < LISTS; i++)
         for (struct buffer *buffer = buffers[i]; buffer; buffer = buffer->next)
             if (buffer->mapped && buffer->device == key_of(device))
                 clean_range(device, buffer->memory, buffer->mapped_start, buffer->mapped_end - buffer->mapped_start);
@@ -255,11 +312,19 @@ static VkResult after_submit(VkQueue queue, VkResult result) {
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSubmitInfo *infos, VkFence fence) {
-    return after_submit(queue, before_submit(queue).submit(queue, count, infos, fence));
+    struct device next = before_submit(queue);
+    uint64_t began = now_ns();
+    VkResult result = next.submit(queue, count, infos, fence);
+    stats.submit_ns += now_ns() - began;
+    return after_submit(queue, result);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL submit2(VkQueue queue, uint32_t count, const VkSubmitInfo2 *infos, VkFence fence) {
-    return after_submit(queue, before_submit(queue).submit2(queue, count, infos, fence));
+    struct device next = before_submit(queue);
+    uint64_t began = now_ns();
+    VkResult result = next.submit2(queue, count, infos, fence);
+    stats.submit_ns += now_ns() - began;
+    return after_submit(queue, result);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL allocate(VkDevice device, const VkMemoryAllocateInfo *info,
@@ -406,6 +471,7 @@ static VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer handl
 static void will_get_image_data(VkCommandBuffer commands, VkBuffer handle) {
     pthread_mutex_lock(&lock);
     struct buffer *buffer = *link_to_buffer(key_of(commands), handle);
+    stats.copies++;
     if (buffer && !buffer->has_image_data) {
         buffer->has_image_data = true;
         buffers_with_image_data++;
@@ -425,10 +491,24 @@ static VKAPI_ATTR void VKAPI_CALL copy2(VkCommandBuffer commands, const VkCopyIm
 }
 
 /* The GPU has finished something. It is not known what, so this repeats for as long as a buffer lives. */
-static VkResult after_wait(VkDevice device, VkResult result) {
-    if (result != VK_SUCCESS) return result;
+static VkResult after_wait_of(VkDevice device, VkResult result, bool is_poll, uint64_t began) {
+    uint64_t spent = now_ns() - began;
     struct device next = find(device);
     pthread_mutex_lock(&lock);
+    stats_tick();
+    if (is_poll) stats.polls++;
+    else stats.waits++;
+    stats.wait_ns += spent;
+    if (result != VK_SUCCESS) {
+        pthread_mutex_unlock(&lock);
+        return result;
+    }
+    if (skip_level() >= 2 || (is_poll && skip_level() >= 1)) {
+        stats.skipped++;
+        pthread_mutex_unlock(&lock);
+        return result;
+    }
+    clean_ns_into = &stats.wait_clean_ns, clean_bytes_into = &stats.wait_clean_bytes;
     if (cleans_everything(&next)) clean_everything(device);
     for (int i = 0; buffers_with_image_data && i < LISTS; i++)
         for (struct buffer *buffer = buffers[i]; buffer; buffer = buffer->next)
@@ -439,20 +519,28 @@ static VkResult after_wait(VkDevice device, VkResult result) {
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL wait_semaphores(VkDevice device, const VkSemaphoreWaitInfo *info, uint64_t timeout) {
-    return after_wait(device, find(device).wait_semaphores(device, info, timeout));
+    uint64_t began = now_ns();
+    VkResult result = find(device).wait_semaphores(device, info, timeout);
+    return after_wait_of(device, result, false, began);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL semaphore_value(VkDevice device, VkSemaphore semaphore, uint64_t *value) {
-    return after_wait(device, find(device).semaphore_value(device, semaphore, value));
+    uint64_t began = now_ns();
+    VkResult result = find(device).semaphore_value(device, semaphore, value);
+    return after_wait_of(device, result, true, began);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL wait_fences(VkDevice device, uint32_t count, const VkFence *fences, VkBool32 all,
                                                   uint64_t timeout) {
-    return after_wait(device, find(device).wait_fences(device, count, fences, all, timeout));
+    uint64_t began = now_ns();
+    VkResult result = find(device).wait_fences(device, count, fences, all, timeout);
+    return after_wait_of(device, result, false, began);
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL fence_status(VkDevice device, VkFence fence) {
-    return after_wait(device, find(device).fence_status(device, fence));
+    uint64_t began = now_ns();
+    VkResult result = find(device).fence_status(device, fence);
+    return after_wait_of(device, result, true, began);
 }
 
 /* ---------------------------------------------------------------- devices */
