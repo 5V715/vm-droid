@@ -104,19 +104,19 @@ test("a browser without getUserMedia says the same", async () => {
 });
 
 test("a stream without a microphone in it is a refusal", async () => {
-  const { value, problems, state } = microphone();
+  const states: MicState[] = [];
+  const problems: string[] = [];
   const empty = new Microphone({
     capture: async () => ({ getTracks: () => [], getAudioTracks: () => [] }) as never,
     attach: async () => { throw new Error("not to be called"); },
-    send: () => true,
-    show: () => {},
+    send: () => { throw new Error("not to be called"); },
+    show: (state) => states.push(state),
     problem: (text) => problems.push(text),
   });
   empty.connected();
   empty.toggle();
   await settled();
-  expect([state(), problems]).toEqual(["off", [REFUSED]]);
-  void value;
+  expect([states, problems]).toEqual([["asking", "off"], [REFUSED]]);
 });
 
 test("without a connection a click does nothing", () => {
