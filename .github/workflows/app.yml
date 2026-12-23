@@ -32,11 +32,64 @@ jobs:
         run: npm --prefix web ci && npm --prefix web test
       - name: Test, lint and build
         run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+      # The APK to install is signed with the owner's key, which only this repository's secrets hold.
+      # Without them (a fork) the job ends here, green.
+      - name: Is the signing key available?
+        id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          missing=""
+          [ -n "$KEYSTORE_BASE64" ] || missing="$missing SIGNING_KEYSTORE_BASE64"
+          [ -n "$KEYSTORE_PASSWORD" ] || missing="$missing SIGNING_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing SIGNING_KEY_ALIAS"
+          if [ -z "$missing" ]; then
+            echo "The signing key is available."
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No installable APK was built: these repository secrets are not set:$missing"
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build the APK to install
+        if: steps.key.outputs.available == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          VMDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          VMDROID_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          umask 077
+          export VMDROID_KEYSTORE="$RUNNER_TEMP/vm-droid-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$VMDROID_KEYSTORE"
+          unset KEYSTORE_BASE64
+          ./gradlew assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/vm-droid.apk"
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/vm-droid-release.jks"
+      - name: The APK is signed with the owner's key
+        if: steps.key.outputs.available == 'true'
+        shell: bash
+        env:
+          # Public, also in README.md.
+          FINGERPRINT: "C5:4A:C3:EC:A2:F9:08:AE:E3:86:D8:F6:59:16:CD:06:42:12:97:A9:8A:A1:50:91:28:95:CA:5E:58:31:15:18"
+        run: |
+          certificates="$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP/vm-droid.apk")"
+          echo "$certificates"
+          expected="$(echo "$FINGERPRINT" | tr -d ':' | tr 'A-F' 'a-f')"
+          found="$(echo "$certificates" | awk '/certificate SHA-256 digest:/ { print $NF }' | sort -u)"
+          if [ "$found" != "$expected" ]; then
+            echo "::error::The APK is not signed with the expected key (SHA-256 $FINGERPRINT)."
+            exit 1
+          fi
       - name: Native libraries support 16 KB pages
+        if: steps.key.outputs.available == 'true'
+        shell: bash
         run: |
           mkdir -p /tmp/apk && cd /tmp/apk
-          unzip -q "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" 'lib/*'
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/zipalign" -c -P 16 -v 4 "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk" | grep '\.so'
+          unzip -q "$RUNNER_TEMP/vm-droid.apk" 'lib/*'
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/zipalign" -c -P 16 -v 4 "$RUNNER_TEMP/vm-droid.apk" | grep '\.so'
           for library in $(find lib -name '*.so'); do
             echo "$library: $(readelf -lW "$library" | awk '$1 == "LOAD" { print $NF }' | sort -u | xargs)"
             readelf -lW "$library" | awk '$1 == "LOAD" && strtonum($NF) < 16384 { bad = 1 } END { exit bad }'
@@ -51,7 +104,8 @@ jobs:
           path: app/build/reports
           retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.available == 'true'
         with:
           name: vm-droid-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ runner.temp }}/vm-droid.apk
           retention-days: 7
