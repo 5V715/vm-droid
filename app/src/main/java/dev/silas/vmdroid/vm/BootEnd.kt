@@ -1,5 +1,7 @@
 package dev.silas.vmdroid.vm
 
+import dev.silas.vmdroid.link.plainLine
+
 /** How Linux ended, by the last line that its kernel prints on the console. */
 enum class LinuxEnd(internal val words: String) {
     POWER_OFF("Linux powered off"),
@@ -61,10 +63,15 @@ class BootEnd(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
     /** Whether Linux ended without having been asked: somebody shut it down or restarted it from inside. */
     val byLinux: Boolean get() = linux != null && askedAt == null
 
-    /** Gets each line of the console, without its line break. From any one thread. */
-    fun console(line: String) {
-        if (linux != null) return
-        val end = LinuxEnd.from(line) ?: return
+    /**
+     * Gets each line of the console. From any one thread.
+     *
+     * Colours and the like before the kernel's text do not matter. But a line that was cut may have gone on, and
+     * in one with a carriage return inside, the kernel's text is only what a program printed over its own prefix.
+     */
+    fun console(line: ConsoleLine) {
+        if (linux != null || line.isCut || '\r' in line.text) return
+        val end = LinuxEnd.from(plainLine(line.text, ConsoleLines.MAX_LINE)) ?: return
         linuxEndedAt = now()
         linux = end
     }

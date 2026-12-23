@@ -21,7 +21,6 @@ import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.link.VsockStream
-import dev.silas.vmdroid.link.plainLine
 import dev.silas.vmdroid.stream.MicIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -299,14 +298,14 @@ class VmController(
 
     /** AVF keeps the writing ends of these pipes open in this process, so they never end by themselves. */
     private fun collect(
-        name: String, stream: FileInputStream, collectors: MutableList<CancellableInput>, onLine: (String) -> Unit = {},
+        name: String, stream: FileInputStream, collectors: MutableList<CancellableInput>, onLine: (ConsoleLine) -> Unit = {},
     ) {
         val input = CancellableInput(stream.fd).also { collectors += it }
         thread(name = "vm-$name", isDaemon = true) {
             runCatching {
-                input.bufferedReader().forEachLine { line ->
-                    val clean = plainLine(line, CONSOLE_CHARACTERS)
-                    onLine(clean)
+                ConsoleLines(input).forEach { line ->
+                    val clean = line.forLog(CONSOLE_CHARACTERS)
+                    onLine(line)
                     if (clean.isNotEmpty() && "cpufreq" !in clean) log("$name: $clean")
                 }
             }
