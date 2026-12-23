@@ -37,9 +37,10 @@ external display.
 
 ## Install
 
-1. Download `vm-droid-apk` from the latest *App* run and `vm-droid-guest` from the latest *Guest
-   image* run under **Actions** on GitHub. Unpack each download once, which gives `vm-droid.apk` and
-   `vm-droid-guest.zip`. Keep that second file zipped. The app says when the image is too old for it.
+1. Download `vm-droid-apk` from the latest successful *App* run and `vm-droid-guest` from the latest
+   successful *Guest image* run under **Actions** on GitHub. Unpack each download once, which gives
+   `vm-droid.apk` and `vm-droid-guest.zip`. Check the APK's certificate, see *The signing key* below. Keep the
+   second file zipped. The app says when the image is too old for it.
    A run with `glass-vm-…` downloads built glass-vm, not this app. Until milestone 1 is merged into
    `main`, take the runs of the `milestone-1` branch.
    GitHub deletes the APK after 7 days and the image after 5. To build them again, open the workflow
@@ -283,10 +284,11 @@ authorised computer: that computer can still install other apps, read the screen
 Turn USB debugging off after the setup if you do not need it.
 
 You also trust the build. Whoever has the signing key, or can change this repository's code or builds, can make
-an update that gets the disk key the next time you confirm your fingerprint. The libraries, build plugins and
-GitHub actions that the build uses never see the key, but they can still change what goes into the APK before
-it is signed. The job that signs runs only two actions of GitHub's own and the Android SDK tools on GitHub's
-machine. Install only APKs that you built or got from this repository's builds.
+an update that gets the disk key the next time you confirm your fingerprint. In the App workflow, the libraries,
+build plugins and GitHub actions that the build uses never see the key, but they can still change what goes into
+the APK before it is signed. A local `assembleRelease` with the signing variables does give Gradle and its plugins
+the key, see [Development](#development). The workflow's job that signs runs only two actions of GitHub's own and
+the Android SDK tools on GitHub's machine. Install only APKs that you built or got from this repository's builds.
 
 ## Limits
 
@@ -357,10 +359,11 @@ Needs JDK 17, the Android SDK and NDK, and Node 22.
   - `./gradlew assembleRelease` makes the build to install. It needs a signing key, from three environment
     variables: `VMDROID_KEYSTORE` (path of the keystore file), `VMDROID_KEYSTORE_PASSWORD` (for the keystore
     and the key) and `VMDROID_KEY_ALIAS`. Without them it fails. An APK signed with your own key does not
-    install over one from this repository's builds.
+    install over one from this repository's builds. Gradle and all its plugins run with the key then. For a
+    signed build on your own computer, prefer the unsigned build below and sign it with `apksigner`.
   - `./gradlew assembleRelease -PvmdroidUnsigned=true` makes the same build without a signature,
-    `app-release-unsigned.apk`, and does not read the three variables. Android does not install it. It is for
-    the App workflow, so that Gradle and its plugins never run with the key.
+    `app-release-unsigned.apk`, and does not read the three variables. Android does not install it. The
+    App workflow uses it, so that Gradle and its plugins never run with the key.
   - The App workflow has two jobs. `build` tests, lints and makes the unsigned APK (`vm-droid-unsigned`), without
     any secret. `sign` signs and checks it on another machine and uploads `vm-droid-apk`. It takes the key from
     the repository secrets `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PASSWORD` and `SIGNING_KEY_ALIAS`.
