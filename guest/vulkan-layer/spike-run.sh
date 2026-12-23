@@ -37,7 +37,7 @@ run() {
     echo "=== $1 ==="
     shift
     local extra=""
-    if [ "$1" = "-fullscreen" ]; then extra=-fullscreen; shift; fi
+    if [ "${1:-}" = "-fullscreen" ]; then extra=-fullscreen; shift; fi
     env "$@" GLASSVM_VK_STATS=1 timeout 9 stdbuf -oL es2gears_wayland $extra 2>&1 | grep -E "vkstats|FPS|rror" | tail -n 4 \
         | sed -E 's/ \| flush=.*mapped=[0-9]+//; s/clean=[0-9.]+ms\/[0-9.]+MB skipped=[0-9]+//'
 }
