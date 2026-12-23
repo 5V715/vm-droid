@@ -54,7 +54,9 @@ fun VmDroidScreen(activity: MainActivity) {
                 val now = step
                 val page = activity.ui.page
                 when {
-                    now is StartStep.ShowRecoveryKey -> SaveRecoveryKey(now.key, activity.starter::recoveryKeySaved, activity.starter::leave)
+                    now is StartStep.ShowRecoveryKey -> SaveRecoveryKey(
+                        now.key, activity.vmDroid.copiedKey, activity.starter::recoveryKeySaved, activity.starter::leave,
+                    )
                     now is StartStep.NeedRecoveryKey -> TypeRecoveryKey(
                         now.reason, activity.starter.typed, activity.ui.fingerprint,
                         activity::openFingerprintSettings, activity::recover, activity.starter::leave,

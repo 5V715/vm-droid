@@ -281,6 +281,11 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   `pointermove`), at most one every 4 ms; the newest position wins, relative motion adds up, and a button,
   key or wheel step takes a waiting move along. Touch screens: one finger moves and taps, two fingers scroll, long press is a right
   click; a toolbar button opens the device's soft keyboard and sends TEXT.
+- **The phone's own clipboard:** the desktop's clipboard never touches it, in either direction. The app writes to
+  it in two places only, both on a tap: "Copy" for the recovery key and "Copy log". The recovery key is
+  marked as sensitive and removed again when its screen is left and 60 seconds after it was copied, if the
+  clipboard still holds it; if the app is not in front then, when it is the next time. A keyboard or another
+  app that keeps a clipboard history may have its own copy.
 - **Clipboard:** text, with glass-vm's messages. Where the browser allows the asynchronous clipboard
   API, copy in Linux arrives in the computer's clipboard and the computer's clipboard is sent on
   focus. Elsewhere Ctrl+V in the page sends the pasted text first, and a toolbar button shows the

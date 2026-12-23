@@ -111,6 +111,11 @@ class MainActivity : FragmentActivity() {
         refreshSetup()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) vmDroid.copiedKey.inFront()
+    }
+
     override fun onDestroy() {
         starter.leave()
         if (vmDroid.activity === this) vmDroid.activity = null

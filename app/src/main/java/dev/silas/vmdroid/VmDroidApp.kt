@@ -1,15 +1,20 @@
 package dev.silas.vmdroid
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.system.ErrnoException
 import android.system.Os
 import androidx.fragment.app.FragmentActivity
 import dev.silas.vmdroid.avf.Avf
 import dev.silas.vmdroid.keys.BiometricGate
+import dev.silas.vmdroid.keys.CopiedKey
 import dev.silas.vmdroid.keys.DiskKeys
 import dev.silas.vmdroid.keys.KeystoreWrapper
+import dev.silas.vmdroid.keys.PhoneClipboard
 import dev.silas.vmdroid.vm.DataDisk
 import dev.silas.vmdroid.vm.Endpoint
 import dev.silas.vmdroid.vm.GuestImage
@@ -34,6 +39,14 @@ class VmDroidApp : Application() {
     val keyWrapper by lazy { KeystoreWrapper(this, BiometricGate { activity }) }
     val diskKeys by lazy { DiskKeys(keyWrapper, File(filesDir, "disk.key")) }
     val handover = StartHandover()
+
+    /** Outlives the activity, which may be gone when the time is up. */
+    val copiedKey by lazy {
+        val main = Handler(Looper.getMainLooper())
+        CopiedKey(PhoneClipboard(getSystemService(ClipboardManager::class.java)) { activity?.hasWindowFocus() == true }) { delay, action ->
+            main.postDelayed(action, delay)
+        }
+    }
 
     /** Why Linux cannot be installed now, or null. What an unfinished install left gives its space back. */
     fun spaceProblem(): String? {

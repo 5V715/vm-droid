@@ -18,6 +18,9 @@ browser on the same Wi-Fi.
 7. [ ] The recovery key shows: 8 groups of 4, and a line that an earlier one no longer works. A screenshot is refused, and the list of recent apps shows no picture of it.
 8. [ ] Tap Cancel. Linux is off. Start again: another fingerprint prompt and a different recovery key.
 9. [ ] Tap Copy, switch to a password manager, save the key, come back: the key still shows. Tap "I saved it".
+        The key is gone from the phone's clipboard then: a paste in another app gives nothing. Do this step once more with
+        a stay of over a minute in the password manager: the key is gone as soon as VM Droid is in front again. And once
+        with another text copied after the key: that text stays.
 10. [ ] "Opening the disk…", then "Installing Linux… N %" with a bar for a minute or two, then "Starting Linux".
 11. [ ] "Linux is running", with a line that names the GPU. Below it: the phone's Wi-Fi address as
         `https://<ip>:8443` and none of mobile data, a code such as
@@ -137,7 +140,7 @@ browser on the same Wi-Fi.
 - [ ] Firefox and Safari: Ctrl+V (Cmd+V) pastes the computer's text in Linux, also Ctrl+Shift+V in a terminal. After copying
       in Linux, the toolbar shows the text, and Copy puts it on the computer. No paste popup comes up while typing.
 - [ ] Deny clipboard access in Chrome: the toolbar says so, and Ctrl+V and Copy work as in Firefox.
-- [ ] Nothing of all this appears in the phone's own clipboard, and what is copied on the phone does not reach Linux.
+- [ ] Nothing of the desktop's clipboard appears in the phone's own clipboard, and what is copied on the phone does not reach Linux.
 - [ ] A text of over 1 MB is not sent: the toolbar opens and says so, and Ctrl+V pastes nothing. In Chrome, copy in Linux while
       the browser is in the background, then copy something else on the computer: back on the page, the computer's newer text wins.
 - [ ] Latency: open the toolbar in the browser and note "Phone encode", "Network round trip", "Browser buffer", "Decode" and the

@@ -68,7 +68,9 @@ While something is missing, the app lists it, with the command to run.
 3. Tap **Start**. Android asks once about notifications. Then **Unlock Linux** asks for the
    fingerprint.
 4. The app shows the **recovery key**: 32 letters and digits. Store it in a password manager or write
-   it down. It is shown only this once. Then tap **I saved it**.
+   it down. It is shown only this once. Then tap **I saved it**. **Copy** puts it on the phone's clipboard,
+   where the app removes it when you leave this screen, and after a minute. If another app is in front then, it
+   is removed when you come back.
 5. Linux is installed onto the encrypted disk. This takes a minute or two.
 
 Later starts need only the fingerprint. Trying GPU modes may make the first starts slower, see

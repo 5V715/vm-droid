@@ -1,10 +1,5 @@
 package dev.silas.vmdroid.ui
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,27 +18,28 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.silas.vmdroid.keys.CopiedKey
 import dev.silas.vmdroid.keys.RecoveryKey
 
 // Neither screen uses rememberSaveable: Android would write the recovery key into its saved state.
 
 /** The only time the recovery key is shown. Linux is installed once the person says that they have it. */
 @Composable
-internal fun ColumnScope.SaveRecoveryKey(key: String, onSaved: () -> Unit, onLeave: () -> Unit) {
-    val context = LocalContext.current
+internal fun ColumnScope.SaveRecoveryKey(key: String, copied: CopiedKey, onSaved: () -> Unit, onLeave: () -> Unit) {
+    DisposableEffect(key) { onDispose(copied::leave) }
     BackHandler(onBack = onLeave)
     Page("Save your recovery key") {
         Text(
@@ -61,18 +57,12 @@ internal fun ColumnScope.SaveRecoveryKey(key: String, onSaved: () -> Unit, onLea
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onSaved) { Text("I saved it") }
-            OutlinedButton({ copy(context, key) }) { Text("Copy") }
+            OutlinedButton({ copied.copy(key) }) { Text("Copy") }
             OutlinedButton(onLeave) { Text("Cancel") }
         }
+        Text("A copied key is removed from the clipboard after a minute.", style = MaterialTheme.typography.bodySmall)
         Text("If you cancel, nothing is installed, and the next start makes a new key.", style = MaterialTheme.typography.bodySmall)
     }
-}
-
-/** Marked as sensitive, so that Android does not show the text when it is copied. */
-private fun copy(context: Context, key: String) {
-    val clip = ClipData.newPlainText("VM Droid recovery key", key)
-    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
 }
 
 @Composable
