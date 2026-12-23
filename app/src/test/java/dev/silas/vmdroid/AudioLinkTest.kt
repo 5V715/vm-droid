@@ -224,12 +224,24 @@ class AudioLinkTest {
         }
 
     @Test
-    fun aShutdownThatTheSystemRefusesIsLoggedOnceAndTheStreamStillCloses() =
-        connected(Guest().also { guest = it; it.refusesShutdown = true }) {
-            guest.say(Protocol.HELLO)
-            assertEquals("close", guest.end.poll(5, TimeUnit.SECONDS))
-            assertEquals(log.toString(), 1, log.count { "shut down" in it })
+    fun aShutdownThatTheSystemRefusesIsLoggedOnceForAllConnectionsAndTheStreamsStillClose() {
+        val guests = List(2) { Guest().also { it.refusesShutdown = true } }
+        val left = LinkedBlockingQueue(guests)
+        val link = AudioLink({ true }, { left.poll() ?: throw IOException("no more") }, pcm::add, log::add, listening::add)
+        link.start()
+        try {
+            for (guest in guests) {
+                guest.say(Protocol.MIC_ON)
+                assertEquals("connected", true, listening.poll(5, TimeUnit.SECONDS))
+                guest.say(Protocol.HELLO)
+                assertEquals(false, listening.poll(5, TimeUnit.SECONDS))
+                assertEquals("close", guest.end.poll(5, TimeUnit.SECONDS))
+            }
+        } finally {
+            link.close()
         }
+        assertEquals(log.toString(), 1, log.count { "shut down" in it })
+    }
 
     @Test
     fun aMicrophoneMessageWithContentEndsTheConnection() {

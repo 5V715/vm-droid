@@ -1,6 +1,7 @@
 package dev.silas.vmdroid.stream
 
 import org.webrtc.AudioTrack
+import org.webrtc.AudioTrackSink
 import org.webrtc.MediaConstraints
 import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
@@ -15,7 +16,7 @@ import org.webrtc.RtpTransceiver
 internal class SoundTrack(
     engine: StreamEngine,
     private val audio: GuestAudio,
-    private val mic: MicIn,
+    private val mic: AudioTrackSink,
     private val onThread: (() -> Unit) -> Unit,
     private val log: (String) -> Unit,
 ) : AutoCloseable {

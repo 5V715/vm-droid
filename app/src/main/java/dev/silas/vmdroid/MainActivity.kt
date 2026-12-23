@@ -70,8 +70,10 @@ class MainActivity : FragmentActivity() {
                 app.handover.clear()
                 throw e
             }
-            // Also if this activity is gone by then: the keys must not stay in memory.
-            main.postDelayed({ if (app.handover.expire(keys)) starter.notStarted() }, HANDOVER_TIMEOUT_MS)
+            // Also if this activity is gone by then: the keys must not stay in memory. The one that is there then says it.
+            main.postDelayed({
+                if (app.handover.expire(keys)) (app.activity as? MainActivity)?.starter?.notStarted()
+            }, HANDOVER_TIMEOUT_MS)
         }
     }
 

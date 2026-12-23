@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.webrtc.AudioTrackSink
 import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
@@ -52,23 +53,36 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     val codes = Codes(random, SystemClock::elapsedRealtime)
     val sessions = Sessions(random, SystemClock::elapsedRealtime)
 
+    /** The [vm] outlives this, and is used by the next run as well. */
+    private val turn = turns.take().also {
+        // What the previous run's stream left behind, if it has not ended yet: from now on it is ignored.
+        vm.clipboard.disconnect()
+        vm.mic.disconnect()
+        vm.setDisplay(null)
+    }
+
     private val control = BrowserControl(
         clipboard = vm.clipboard,
         mic = vm.mic,
-        send = vm::send,
-        setDisplay = vm::setDisplay,
+        send = { type, payload -> turn.act(false) { vm.send(type, payload) } },
+        setDisplay = { mode -> turn.act(Unit) { vm.setDisplay(mode) } },
         limits = { settings.current.value.run { maxWidth to maxHeight } },
         now = SystemClock::elapsedRealtime,
         schedule = { delay, action -> main.postDelayed({ guarded("Late input for Linux", action) }, delay) },
         log = vm::log,
     )
 
+    /** The microphone of this run's browser. */
+    private val mic = AudioTrackSink { data, bits, rate, channels, frames, time ->
+        if (turn.isCurrent) vm.mic.onData(data, bits, rate, channels, frames, time)
+    }
+
     /** Kept for [start], because the VM's start empties the log after this was made. */
     private var peerProblem: String? = null
 
     /** Null if it cannot even be made. The VM and the web server run without it. */
     private val peer: Peer? = try {
-        Peer(context, vm, control, vm::log)
+        Peer(context, vm.framebuffer, mic, { turn.act(Unit) { vm.setDisplay(null) } }, TurnBridge(turn, control), vm::log)
     } catch (e: RuntimeException) {
         noPeer(e)
     } catch (e: LinkageError) {
@@ -204,6 +218,8 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
         const val PORT = 8443
         const val ADDRESS_SECONDS = 5
         const val PEER_TIMEOUT_MS = 5_000L
+
+        val turns = Turns()
 
         /** One for all runs, so that a new server never starts before the last one has freed the port. */
         val worker = Executors.newSingleThreadExecutor { Thread(it, "endpoint").apply { isDaemon = true } }

@@ -3,23 +3,27 @@ package dev.silas.vmdroid.stream
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.link.Backlog
-import dev.silas.vmdroid.vm.VmController
 import dev.silas.vmdroid.web.Signalling
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import org.webrtc.AudioTrackSink
 import org.webrtc.ThreadUtils
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The phone's end of the WebRTC connection: sends the VM's screen and sound, and joins the browser's data
- * channel with [bridge]. One browser at a time. A new offer replaces the previous connection.
+ * The phone's end of the WebRTC connection: sends the VM's screen, from the [framebuffer], and its sound, and joins
+ * the browser's data channel with [bridge]. The browser's microphone goes to [mic]. [stopDisplay] tells Linux that
+ * nobody looks any more. One browser at a time. A new offer replaces the previous connection.
  *
  * Whatever arrives is handed to one thread, "stream", which owns every object of libwebrtc.
  */
 class Peer(
     context: Context,
-    private val vm: VmController,
+    private val framebuffer: StateFlow<SharedFramebuffer?>,
+    private val mic: AudioTrackSink,
+    private val stopDisplay: () -> Unit,
     private val bridge: ControlBridge,
     private val log: (String) -> Unit,
 ) : Signalling {
@@ -115,7 +119,7 @@ class Peer(
         try {
             val engine = engine ?: StreamEngine(context, sound, log).also { engine = it }
             if (!engine.encoders.available) return fail("This phone offers no hardware H.264 encoder.")
-            connection = Connection(engine, vm, sound, bridge, handler, send, log, { mutableStats.value = it }, ::ended)
+            connection = Connection(engine, framebuffer, mic, stopDisplay, sound, bridge, handler, send, log, { mutableStats.value = it }, ::ended)
         } catch (e: RuntimeException) {
             return notStarted(e)
         } catch (e: LinkageError) {

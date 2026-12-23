@@ -1,5 +1,6 @@
 package dev.silas.vmdroid.web
 
+import dev.silas.vmdroid.vm.startOrCleanUp
 import dev.silas.vmdroid.web.login.CodeAnswer
 import dev.silas.vmdroid.web.login.Codes
 import dev.silas.vmdroid.web.login.Sessions
@@ -146,12 +147,7 @@ class WebServer(
             },
             module = { install(this) },
         )
-        try {
-            server.start(wait = false)
-        } catch (e: Exception) {
-            server.stop(0, 0)
-            throw e
-        }
+        startOrCleanUp({ server.stop(0, 0) }) { server.start(wait = false) }
         engine = server
         log("Web server listening on port $port")
     }

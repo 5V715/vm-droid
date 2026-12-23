@@ -2,9 +2,11 @@ package dev.silas.vmdroid.stream
 
 import android.os.Handler
 import android.os.SystemClock
+import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.link.Backlog
-import dev.silas.vmdroid.vm.VmController
 import dev.silas.vmdroid.web.Addresses
+import kotlinx.coroutines.flow.StateFlow
+import org.webrtc.AudioTrackSink
 import org.webrtc.DataChannel
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
@@ -32,7 +34,9 @@ internal fun channelTakes(buffered: Long, size: Int) = buffered + size <= MAX_BU
  */
 internal class Connection(
     private val engine: StreamEngine,
-    private val vm: VmController,
+    private val framebuffer: StateFlow<SharedFramebuffer?>,
+    mic: AudioTrackSink,
+    private val stopDisplay: () -> Unit,
     audio: GuestAudio,
     private val bridge: ControlBridge,
     private val handler: Handler,
@@ -46,7 +50,7 @@ internal class Connection(
     // time stamps are already on its clock.
     private val source = engine.factory.createVideoSource(true, false)
     private val track = engine.factory.createVideoTrack("screen", source)
-    private val sound = SoundTrack(engine, audio, vm.mic, ::onThread, log)
+    private val sound = SoundTrack(engine, audio, mic, ::onThread, log)
     private val peer: PeerConnection = engine.factory.createPeerConnection(
         // No servers: only addresses of this phone are found, and not all of them offered, see LocalCandidates.
         PeerConnection.RTCConfiguration(emptyList()),
@@ -186,7 +190,7 @@ internal class Connection(
         val capturer = capturer ?: FramebufferCapturer(engine.egl.eglBaseContext, source.capturerObserver, ::presenterFailed)
             .also { capturer = it }
         // The memory appears with the first start of the VM.
-        if (!capturer.started) vm.framebuffer.value?.let(capturer::start)
+        if (!capturer.started) framebuffer.value?.let(capturer::start)
         if (watch.isStill(capturer.posted)) capturer.repeat()
         peer.getStats { report ->
             val video = report.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
@@ -291,7 +295,7 @@ internal class Connection(
         step { showStats(null) }
         // The bridge first: until then a delayed change of size could switch the display on again.
         step { bridge.onClose() }
-        step { vm.setDisplay(null) }
+        step { stopDisplay() }
     }
 
     private fun step(action: () -> Unit) {
