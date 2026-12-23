@@ -74,7 +74,8 @@ class VmController(
     /** The microphone of the browser's computer. */
     val mic = MicIn({ audioLink?.sendMic(it) }, { audioLink?.clearMic() })
 
-    private val mutableLog = MutableStateFlow<List<String>>(emptyList())
+    // Names the build before the first run too, for example while an image is imported.
+    private val mutableLog = MutableStateFlow(listOf(THIS_BUILD))
     val log: StateFlow<List<String>> = mutableLog
 
     @Volatile
