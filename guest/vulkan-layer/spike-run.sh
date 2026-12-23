@@ -41,14 +41,16 @@ run() {
     env "$@" GLASSVM_VK_STATS=1 timeout 9 stdbuf -oL es2gears_wayland $extra 2>&1 | grep -E "vkstats|FPS|rror" | tail -n 4 \
         | sed -E 's/ \| flush=.*mapped=[0-9]+//; s/clean=[0-9.]+ms\/[0-9.]+MB skipped=[0-9]+//'
 }
-mode() { wlr-randr --json | python3 -c 'import json,sys; o=json.load(sys.stdin)[0]; m=[m for m in o["modes"] if m.get("current")][0]; print(o["name"], m["width"], m["height"], round(m["refresh"]))'; }
+mode() { wlr-randr | awk 'NR==1{name=$1} /current/{split($1,a,"x"); print name, a[1], a[2], int($3+0.5); found=1; exit} END{if(!found) print name, 0, 0, 0}'; }
 read -r output width height hz < <(mode)
 echo "spike: the desktop is $output ${width}x${height} at $hz Hz"
+[ "$width" -gt 0 ] || { echo "spike: could not read the desktop's mode:"; wlr-randr | head -n 12; }
 
 run "small window" 
 run "full screen" -fullscreen
 run "full screen, without frame pacing" -fullscreen vblank_mode=0
 
+[ "$width" -gt 0 ] || exit 0
 echo "spike: setting the desktop to 120 Hz for two runs"
 wlr-randr --output "$output" --custom-mode "${width}x${height}@120" && sleep 1
 back() { wlr-randr --output "$output" --custom-mode "${width}x${height}@${hz}"; echo "spike: the desktop is back at $hz Hz"; }
