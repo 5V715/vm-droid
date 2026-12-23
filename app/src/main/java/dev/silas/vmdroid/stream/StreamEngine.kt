@@ -32,7 +32,7 @@ internal class StreamEngine(context: Context, sound: GuestAudio, log: (String) -
         .createAudioDeviceModule()
         .apply {
             setAudioRecordEnabled(false)
-            // Nothing is played at all, see Connection.accept. Should it ever be, it is silence: the browser's
+            // Nothing should be played at all, see Connection.accept. Should it ever be, it is silence: the browser's
             // microphone must not come out of the phone.
             setSpeakerMute(true)
         }

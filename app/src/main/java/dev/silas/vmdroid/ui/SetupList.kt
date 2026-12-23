@@ -49,10 +49,11 @@ internal fun SetupList(activity: MainActivity) {
             ItemTitle("Fingerprint", ok = false)
             Text(
                 if (ui.installed) {
-                    "No fingerprint can be used right now, so every start needs the recovery key. " +
+                    "No fingerprint or other strong biometric can be used right now, so every start needs the recovery key. " +
                         "Set one up in Android's settings to start with it again."
                 } else {
-                    "Linux is stored encrypted, and your fingerprint opens it. Set one up in Android's settings first."
+                    "Linux is stored encrypted. Your fingerprint or another strong biometric opens it. " +
+                        "Set one up in Android's settings first."
                 },
                 style = MaterialTheme.typography.bodySmall,
             )

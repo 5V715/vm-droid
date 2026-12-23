@@ -3,7 +3,8 @@
 **Intent:** carry a hardware-accelerated Linux desktop on the phone and use it from any browser
 nearby. The phone runs the VM (as in [glass-vm](https://github.com/5V715/glass-vm)) and serves it as a
 web page; the browser is the screen, keyboard and mouse. Everything Linux stores is encrypted on the
-phone and opens only with the owner's fingerprint.
+phone and opens only with the owner's fingerprint or another strong biometric. (Android does not let an app
+insist on a fingerprint, so "fingerprint" below means any biometric that Android calls strong.)
 
 **Why:** a personal machine that is always in the pocket, needs no cable or display of its own, and
 leaves nothing on the computer it is used from.
@@ -39,7 +40,11 @@ a trusted certificate for LAN addresses; the relay with a VM list; several VMs.
 **Anti-goals:**
 - Silently falling back to software rendering or to software video encoding.
 - Any way to reach the desktop without the one-time code, or to start the VM without the fingerprint.
-- Key material or disk contents readable in the phone's storage while the VM is stopped.
+- Key material or disk contents readable in the phone's storage while the VM is stopped. Two files hold key
+  material, both encrypted: `disk.key`, the wrapped disk key, and `web.p12`, the web server's certificate with its
+  private key. The password of `web.p12` is an HMAC-SHA-256 of a fixed text by a second Android Keystore key. That
+  key never leaves the Keystore and needs no biometric, so that a start needs one prompt only. It
+  protects the server's identity, not the disk.
 
 ## Constraints
 
@@ -118,7 +123,7 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   cover an update from an older installed version.
 - **Disk key:** 64 random bytes made on the phone at first start. Stored only wrapped: AES-256-GCM
   with an Android Keystore key that is hardware-backed (StrongBox when the phone has it), requires
-  `BIOMETRIC_STRONG` for every use, and is invalidated when a new biometric is enrolled.
+  `BIOMETRIC_STRONG` for every use, and is invalidated when any new strong biometric is enrolled.
 - **Start:** `BiometricPrompt` with the cipher as `CryptoObject` unwraps the key. No device-PIN
   fallback. The VM is created only after the prompt succeeded.
 - **Hand-over:** the initramfs listens on vsock port 7003 and accepts only the host (CID 2). Messages
@@ -149,7 +154,7 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   guest that was asked to shut down and hangs before that line is turned off after 30 seconds.
 - Discard requests pass through LUKS (`allow-discards`) so the data disk file stays sparse. That
   reveals which blocks are unused; accepted.
-- No swap in the guest. Android backup of the app's data is turned off.
+- No swap in the guest. Android's backup and its transfer to another phone exclude all of the app's data.
 - The shared phone folder of glass-vm stays as an option and is **off by default**, with a note that
   files there are outside the encrypted disk.
 

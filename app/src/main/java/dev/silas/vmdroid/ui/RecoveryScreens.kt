@@ -43,8 +43,8 @@ internal fun ColumnScope.SaveRecoveryKey(key: String, copied: CopiedKey, onSaved
     BackHandler(onBack = onLeave)
     Page("Save your recovery key") {
         Text(
-            "Your fingerprint opens Linux. If it stops working, for example after you add a new fingerprint, " +
-                "only this key opens it. Without it, everything in Linux would be lost.",
+            "Your fingerprint or another strong biometric opens Linux. If that stops working, for example after you " +
+                "add a new one to the phone, only this key opens it. Without it, everything in Linux would be lost.",
         )
         Text("Store it in a password manager or write it down. It is shown only this once.")
         Text("If you saved a recovery key before, it no longer works. Save this one.", fontWeight = FontWeight.Medium)

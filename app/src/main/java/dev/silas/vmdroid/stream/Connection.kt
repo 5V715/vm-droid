@@ -87,8 +87,9 @@ internal class Connection(
     private var flooded = false
 
     fun accept(offer: String) = guarded {
-        // Before anything can be received. libwebrtc then opens no output at all, and still hands the browser's
-        // microphone to its sink: a timer of its own asks for the sound every 10 ms instead of the speaker.
+        // Before anything can be received. libwebrtc should then open no output at all, and still hand the browser's
+        // microphone to its sink: a timer of its own asks for the sound every 10 ms instead of the speaker. That is
+        // read from its code and not confirmed on a phone; docs/phone-checklist.md has the check with dumpsys.
         peer.setAudioPlayout(false)
         engine.encoders.onFailure = { onThread { onEnd(this, "The phone's hardware H.264 encoder failed.") } }
         val taken = Description(onSet = ::answer, failure = "The browser's offer could not be used.")

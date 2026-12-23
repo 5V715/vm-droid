@@ -16,7 +16,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.crypto.Cipher
 
-/** Asks for the fingerprint to release one use of a Keystore cipher. */
+/**
+ * Asks for the fingerprint to release one use of a Keystore cipher. Android does not let an app insist on a
+ * fingerprint: another strong biometric (class 3), such as the face on some phones, is offered and counts too.
+ */
 class BiometricGate(private val activity: () -> FragmentActivity?) {
     /**
      * The activity has one prompt and one callback for it: a second BiometricPrompt would take

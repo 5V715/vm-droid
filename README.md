@@ -11,7 +11,8 @@ speaker and, if you switch it on, microphone. What Linux stores is encrypted on 
 - **Sound:** what Linux plays is heard in the browser. The browser's microphone can be passed to
   Linux.
 - **Clipboard:** text, in both directions between the browser's computer and Linux.
-- **Storage:** an encrypted disk that opens with your fingerprint, or with a recovery key.
+- **Storage:** an encrypted disk that opens with your fingerprint or another strong biometric, or with a
+  recovery key.
 - **No root.** It needs a few ADB commands once.
 
 It is built on [glass-vm](https://github.com/5V715/glass-vm), which shows the same kind of VM on an
@@ -25,7 +26,8 @@ external display.
 
 - Android 16 or newer on an ARM64 phone that supports the Android Virtualization Framework with
   non-protected VMs (for example Pixels).
-- A fingerprint set up on the phone.
+- A fingerprint or another strong biometric set up on the phone. Android decides what is strong; on some
+  phones it is the face too. This text says "fingerprint" for all of them.
 - About 7 GB of free storage for the install: the image zip (about 0.8 GB), the unpacked image (about
   2 GB), and about 3.7 GB that must still be free when Linux is installed. You can delete the zip
   after the import. Linux can grow to 16 GiB, or to another size that you choose before the install.
@@ -193,6 +195,8 @@ Change them while Linux is off.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
 - **Disk size:** 8, 16 (default), 32 or 64 GiB, before the install only. Only what is used takes space.
+  The disk grows as Linux stores more, and nothing reserves the space: if the phone's storage fills up, Linux
+  gets write errors and may lose what it was writing. Keep some space free on the phone.
 - **Shared folder:** off by default. A folder of the phone that you choose is `~/Android` in Linux.
   **Files in it are outside the encrypted disk.** Screenshots (Print key or the menu) go to its
   `Screenshots/`, or to `~/Pictures/Screenshots` without a shared folder.
@@ -211,22 +215,23 @@ older: import the newer one again.
 
 ## Recovery
 
-The fingerprint key stops working when you add a new fingerprint. Then, and when no fingerprint can be
-used at all, **Start** asks for the recovery key. Type it on the phone. Spaces, dashes and upper or
-lower case do not matter. Unlocking with the recovery key has not been tried on a phone yet.
+The fingerprint key stops working when you add any new fingerprint or other strong biometric to the phone.
+Then, and when none can be used at all, **Start** asks for the recovery key. Type it on the phone. Spaces,
+dashes and upper or lower case do not matter. Unlocking with the recovery key has not been tried on a phone
+yet.
 
 - With a fingerprint set up, one prompt stores a new key, and later starts need only the fingerprint.
 - Without one, the recovery key opens Linux for that start only.
 
 **If both the fingerprint key and the recovery key are lost, everything in Linux is lost.** The same
-happens if you uninstall the app or clear its data. There is no backup: Android's backup is turned off
-for this app.
+happens if you uninstall the app or clear its data. There is no backup: Android's backup and its
+transfer to a new phone leave this app's data out.
 
 ## What protects what
 
 - **Encryption** (LUKS2, AES-XTS, inside Linux): protects Linux's disk while the VM is off, for
   example on a stolen or copied phone. The disk key is stored only wrapped by a hardware-backed
-  Android Keystore key that needs a strong biometric (the fingerprint) for every use. The recovery key
+  Android Keystore key that needs the fingerprint or another strong biometric for every use. The recovery key
   opens the disk without it, so keep it safe. It does **not** protect a running VM against a rooted or
   compromised phone: this is not a protected VM, so Android's system can see its memory, and with it
   the disk key. Which parts of the disk are unused is visible. The shared folder is not encrypted.
