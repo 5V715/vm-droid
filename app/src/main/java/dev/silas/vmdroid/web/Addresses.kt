@@ -31,11 +31,8 @@ class LocalNetwork(private val read: () -> List<Addresses.Interface>? = Addresse
     /** See [Addresses.hiding]. */
     fun hiding(address: String): String? = Addresses.hiding(address, interfaces)
 
-    /** See [Addresses.interfaceOf]. */
-    fun interfaceOf(address: String): String? = Addresses.interfaceOf(address, interfaces)
-
-    /** See [Addresses.nameable]. */
-    fun nameable(browser: String): String? = Addresses.nameable(browser, interfaces)
+    /** As last read, for several questions that must be answered by the same. */
+    fun known(): List<Addresses.Interface> = interfaces
 }
 
 /**

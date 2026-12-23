@@ -3,7 +3,6 @@ package dev.silas.vmdroid
 import dev.silas.vmdroid.stream.SelectedPair
 import dev.silas.vmdroid.stream.StreamPath
 import dev.silas.vmdroid.web.Addresses
-import dev.silas.vmdroid.web.LocalNetwork
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -16,25 +15,23 @@ class StreamPathTest {
         )
     }
 
-    private val local = LocalNetwork {
-        listOf(
-            network("ncm0", 24, "10.202.95.96"),
-            network("wlan0", 24, "192.168.1.5"),
-            network("ap0", 64, "fd00::2", "fe80::1"),
-            network("rmnet_data0", 24, "100.64.0.9"),
-            network("tun0", 8, "10.8.0.2"),
-            // In the Wi-Fi's range, as a VM's network can happen to be.
-            network("avf_tap_fixed", 24, "192.168.1.77"),
-        )
-    }.also { it.refresh() }
+    private val local = listOf(
+        network("ncm0", 24, "10.202.95.96"),
+        network("wlan0", 24, "192.168.1.5"),
+        network("ap0", 64, "fd00::2", "fe80::1"),
+        network("rmnet_data0", 24, "100.64.0.9"),
+        network("tun0", 8, "10.8.0.2"),
+        // In the Wi-Fi's range, as a VM's network can happen to be.
+        network("avf_tap_fixed", 24, "192.168.1.77"),
+    )
     private var clock = 0L
-    private val path = StreamPath({ clock }, local)
+    private val path = StreamPath({ clock }) { local }
 
     private fun pair(from: String?, to: String?, port: Int? = 50801, protocol: String? = "udp") =
         SelectedPair("P", from, port, protocol, to, null, null)
 
     /** What a new connection says of it. */
-    private fun line(pair: SelectedPair) = StreamPath({ clock }, local).update(pair)
+    private fun line(pair: SelectedPair) = StreamPath({ clock }) { local }.update(pair)
 
     private val usb = pair("10.202.95.96", "10.202.95.12")
     private val wifi = pair("192.168.1.5", "192.168.1.20")
@@ -129,5 +126,15 @@ class StreamPathTest {
         val lines = follow(0..100) { if (it / 20 % 2 == 0) usb else wifi }
         assertEquals(listOf(0, 20, 40, 60, 80, 100), lines.map { it.first })
         assertNull(lines.firstOrNull { "keeps" in it.second })
+    }
+
+    /** The list can be replaced at any time: a name of one and a judgement by another could go together. */
+    @Test
+    fun aLineIsMadeFromOneReadingOfTheInterfaces() {
+        // Ever another list, in which the address went from the Wi-Fi to a VPN.
+        val readings = ArrayDeque(listOf(local, listOf(network("tun0", 24, "192.168.1.5"))))
+        val path = StreamPath({ clock }) { readings.removeFirst() }
+        assertEquals(wifiLine, path.update(wifi))
+        assertEquals("the second is not used", 1, readings.size)
     }
 }

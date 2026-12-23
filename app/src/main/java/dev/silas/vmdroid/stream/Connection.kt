@@ -78,7 +78,7 @@ internal class Connection(
     private val meter = StatsMeter()
     private val handedIn = HandedIn()
     private val report = StreamReport()
-    private val path = StreamPath(SystemClock::elapsedRealtime, network)
+    private val path = StreamPath(SystemClock::elapsedRealtime, network::known)
     private val health = StreamHealth(SystemClock::elapsedRealtime)
     private val tick = Runnable { guarded { everySecond() } }
     private val retry = Runnable {

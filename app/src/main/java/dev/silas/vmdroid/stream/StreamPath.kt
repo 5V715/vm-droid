@@ -1,12 +1,12 @@
 package dev.silas.vmdroid.stream
 
-import dev.silas.vmdroid.web.LocalNetwork
+import dev.silas.vmdroid.web.Addresses
 
 /**
- * Words for the log about which way the stream takes, for one connection. [now] is in milliseconds. Which addresses
- * the log may name is decided by [network].
+ * Words for the log about which way the stream takes, for one connection. [now] is in milliseconds. [interfaces] gives
+ * those of the phone, by which [Addresses] decides which addresses the log may name.
  */
-internal class StreamPath(private val now: () -> Long, private val network: LocalNetwork) {
+internal class StreamPath(private val now: () -> Long, private val interfaces: () -> List<Addresses.Interface>) {
     private var said: String? = null
     private var saidAt = 0L
     private var current: String? = null
@@ -18,7 +18,8 @@ internal class StreamPath(private val now: () -> Long, private val network: Loca
     /** To be asked once a second with the [pair] in use. Returns the line to log, or null. */
     fun update(pair: SelectedPair): String? {
         val now = now()
-        val line = describe(pair)
+        // Read once, so that all of the line goes by the same.
+        val line = describe(pair, interfaces())
         val changed = current != null && line != current
         current = line
         silentUntil?.let { if (now < it) return null }
@@ -38,13 +39,13 @@ internal class StreamPath(private val now: () -> Long, private val network: Loca
         return line
     }
 
-    private fun describe(pair: SelectedPair) =
-        listOfNotNull("Stream path:", phone(pair), pair.protocol?.lowercase(), "to", browser(pair.remoteAddress)).joinToString(" ")
+    private fun describe(pair: SelectedPair, all: List<Addresses.Interface>) =
+        listOfNotNull("Stream path:", phone(pair, all), pair.protocol?.lowercase(), "to", browser(pair.remoteAddress, all)).joinToString(" ")
 
-    private fun phone(pair: SelectedPair): String {
+    private fun phone(pair: SelectedPair, all: List<Addresses.Interface>): String {
         val address = pair.localAddress.orEmpty()
-        val name = network.interfaceOf(address) ?: return "unknown interface"
-        if (network.hiding(address) != null) return "$name (address not shown)"
+        val name = Addresses.interfaceOf(address, all) ?: return "unknown interface"
+        if (Addresses.hiding(address, all) != null) return "$name (address not shown)"
         val host = if (':' in address) "[$address]" else address
         return "$name $host${pair.localPort?.let { ":$it" }.orEmpty()}"
     }
@@ -53,8 +54,8 @@ internal class StreamPath(private val now: () -> Long, private val network: Loca
      * libwebrtc blanks the address if the browser did not tell it: Chrome gives a name in its place until the page may
      * use the microphone. That must not look like a browser in another network.
      */
-    private fun browser(address: String?) =
-        if (address.isNullOrEmpty()) "a browser that hides its address" else network.nameable(address) ?: "another network"
+    private fun browser(address: String?, all: List<Addresses.Interface>) =
+        if (address.isNullOrEmpty()) "a browser that hides its address" else Addresses.nameable(address, all) ?: "another network"
 
     private companion object {
         const val PAUSE_MS = 5_000L
