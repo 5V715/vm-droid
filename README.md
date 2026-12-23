@@ -352,9 +352,10 @@ on Wi-Fi, with *GPU for apps*):
 
 Open **Log** and tap **Copy log**. Its first line names the app's version, commit and build type. It has the
 phone's model and Android build, Linux's boot and console output, the VM monitor's messages from Android, the
-certificate fingerprint, and the names of the phone's network interfaces. While a browser is connected it says which way
-the stream takes ("Stream path: …"), how it is doing ("Stream: …", "Stream changed: …", "Stream is slow: …") and how warm
-the phone is. These lines can contain addresses of the local network, the browser's too.
+certificate fingerprint, and the names of the phone's network interfaces. While Linux runs it says how warm
+the phone is ("Phone temperature: …"), and while a browser is connected which way the stream takes ("Stream path: …", "Stream
+path keeps changing") and how it is doing ("Stream: …", "Stream changed: …", "Stream is slow: …", "Stream recovered: …").
+These lines can contain addresses of the local network, the browser's too.
 
 Read it before you paste it somewhere. It has the addresses of the phone's local networks, and **on
 Wi-Fi with public IPv6 that includes a public address**. Addresses of mobile data and VPN interfaces
