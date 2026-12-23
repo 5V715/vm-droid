@@ -4,6 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The key of the build that gets installed. It is not in this repository, and it only comes from the environment.
+val releaseKeyNames = listOf("VMDROID_KEYSTORE", "VMDROID_KEYSTORE_PASSWORD", "VMDROID_KEY_ALIAS")
+val releaseKey = releaseKeyNames.associateWith { providers.environmentVariable(it).orNull.orEmpty() }
+val missingReleaseKeyNames = releaseKeyNames.filter { releaseKey.getValue(it).isEmpty() }
+
 android {
     namespace = "dev.silas.vmdroid"
     compileSdk = 36
@@ -20,13 +25,37 @@ android {
     }
 
     signingConfigs {
-        // Committed debug key, as in Glass OS: every CI build installs as an update,
-        // so the VM disk and the ADB grants survive.
+        // Committed, so everyone has it. It signs only the debug build, which has an application id of its
+        // own and so cannot be installed over the release build.
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
+        }
+        if (missingReleaseKeyNames.isEmpty()) {
+            create("release") {
+                storeFile = file(releaseKey.getValue("VMDROID_KEYSTORE"))
+                storePassword = releaseKey.getValue("VMDROID_KEYSTORE_PASSWORD")
+                keyAlias = releaseKey.getValue("VMDROID_KEY_ALIAS")
+                keyPassword = releaseKey.getValue("VMDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        // For development. It is called "VM Droid (debug)", see src/debug/res.
+        debug {
+            applicationIdSuffix = ".debug"
+        }
+        // The build that gets installed.
+        release {
+            isDebuggable = false
+            // No R8 yet: there are no keep rules for the WebRTC AAR, whose native code calls Java by name.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            // Without the key this stays empty, and requireReleaseKey stops the build.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -74,6 +103,24 @@ val buildWeb by tasks.registering(Exec::class) {
     outputs.dir(layout.projectDirectory.dir("src/main/assets/web"))
 }
 tasks.named("preBuild") { dependsOn(buildWeb) }
+
+// Never an unsigned release build, nor one with the debug key. Tests and lint need no key.
+val requireReleaseKey by tasks.registering {
+    val names = releaseKeyNames
+    val missing = missingReleaseKeyNames
+    doLast {
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "A release build needs the signing key. Set the environment variables ${names.joinToString()}. " +
+                    "Missing: ${missing.joinToString()}. To build without the key, use assembleDebug.",
+            )
+        }
+    }
+}
+val signedPackages = setOf("packageRelease", "packageReleaseBundle", "signReleaseBundle")
+tasks.matching { it.name in signedPackages }.configureEach { dependsOn(requireReleaseKey) }
+// Says so before anything is compiled.
+tasks.matching { it.name == "preBuild" || it.name == "buildWeb" }.configureEach { mustRunAfter(requireReleaseKey) }
 
 // NIO only: Netty's native transports would add .so files to the APK, and none of them is needed.
 configurations.all {
