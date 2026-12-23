@@ -32,7 +32,7 @@ object Protocol {
     /** A controller's buttons and sticks: u8 pad, then events like INPUT, see guest/agent/glassvm_agent.py. */
     const val GAMEPAD = 7
 
-    /** 20 ms of the phone's microphone, 48 kHz 16-bit mono, on the audio port. */
+    /** 20 ms of the browser's microphone, 48 kHz 16-bit mono, little endian, on the audio port. */
     const val MIC = 8
 
     /** A program in Linux started or stopped listening, on the audio port. */
@@ -80,6 +80,12 @@ object Protocol {
 
     /** Only from the app to the browser, once a second: how the encoder does, see stream/StreamStats.kt. */
     const val PHONE_STATS = 38
+
+    /** Only from the app to the browser: u8, whether a program in Linux listens (1) or not (0) for a microphone. */
+    const val MIC_WANTED = 39
+
+    /** Only from the browser to the app: u8, whether it sends its microphone (1) or not (0). */
+    const val MIC_STATE = 40
 
     /** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
     const val CLIPBOARD_LIMIT = 1024 * 1024

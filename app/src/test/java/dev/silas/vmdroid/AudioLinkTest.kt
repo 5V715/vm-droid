@@ -5,14 +5,18 @@ import dev.silas.vmdroid.link.LinkStream
 import dev.silas.vmdroid.link.Protocol
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.IOException
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class AudioLinkTest {
@@ -46,7 +50,7 @@ class AudioLinkTest {
     }
 
     @Test
-    fun soundGoesOnAndTheMicrophonesMessagesAreIgnored() {
+    fun soundGoesOnBetweenTheMicrophonesMessages() {
         val sound = ByteArray(3840) { it.toByte() }
         receive(
             Protocol.encode(Protocol.MIC_ON) + Protocol.encode(Protocol.AUDIO, sound) +
@@ -64,4 +68,97 @@ class AudioLinkTest {
         assertEquals(0, pcm.size)
         assertTrue(log.any { it.startsWith("no sound: ") })
     }
+
+    /** A guest that stays connected. What the link writes waits while [stalled] is held. */
+    private class Guest : LinkStream {
+        val speak = PipedOutputStream()
+        private val pipe = PipedInputStream(speak, 1024 * 1024)
+        override val input = DataInputStream(pipe)
+        val received = LinkedBlockingQueue<Protocol.Message>()
+        val writing = CountDownLatch(1)
+
+        @Volatile
+        var stalled: CountDownLatch? = null
+
+        override val output = object : java.io.OutputStream() {
+            override fun write(b: Int) = error("one write for each message")
+            override fun write(b: ByteArray) {
+                writing.countDown()
+                stalled?.await()
+                received += Protocol.read(DataInputStream(ByteArrayInputStream(b)))
+            }
+        }
+
+        fun say(type: Int) {
+            speak.write(Protocol.encode(type))
+            speak.flush()
+        }
+
+        override fun cancel() = speak.close()
+        override fun close() = Unit
+    }
+
+    private val listening = LinkedBlockingQueue<Boolean>()
+
+    private fun connected(guest: Guest, test: (AudioLink) -> Unit) {
+        var used = false
+        val link = AudioLink({ true }, {
+            if (used) throw IOException("once is enough")
+            used = true
+            guest
+        }, pcm::add, log::add, listening::add)
+        assertFalse("not connected", link.sendMic(ByteArray(1920)))
+        link.start()
+        guest.say(Protocol.MIC_ON)
+        assertEquals(true, listening.poll(5, TimeUnit.SECONDS))
+        try {
+            test(link)
+        } finally {
+            guest.stalled?.countDown()
+            link.close()
+        }
+    }
+
+    private fun piece(number: Int) = ByteArray(1920) { number.toByte() }
+
+    @Test
+    fun theMicrophoneGoesToTheGuest() = connected(Guest().also { guest = it }) { link ->
+        assertTrue(link.sendMic(piece(1)))
+        assertTrue(link.sendMic(piece(2)))
+        for (number in 1..2) {
+            val message = guest.received.poll(5, TimeUnit.SECONDS)!!
+            assertEquals(Protocol.MIC, message.type)
+            assertArrayEquals(piece(number), message.payload)
+        }
+        assertFalse("empty", link.sendMic(ByteArray(0)))
+        assertFalse("more than 20 ms", link.sendMic(ByteArray(1922)))
+    }
+
+    @Test
+    fun whetherLinuxListensIsReportedAndEndsWithTheConnection() = connected(Guest().also { guest = it }) {
+        guest.say(Protocol.MIC_OFF)
+        assertEquals(false, listening.poll(5, TimeUnit.SECONDS))
+        guest.say(Protocol.MIC_ON)
+        assertEquals(true, listening.poll(5, TimeUnit.SECONDS))
+        guest.speak.close()
+        assertEquals(false, listening.poll(5, TimeUnit.SECONDS))
+        assertFalse(it.sendMic(piece(1)))
+    }
+
+    @Test
+    fun aGuestThatDoesNotReadGetsTheLast200Ms() {
+        val stalled = CountDownLatch(1)
+        connected(Guest().also { guest = it; it.stalled = stalled }) { link ->
+            link.sendMic(piece(0))
+            assertTrue(guest.writing.await(5, TimeUnit.SECONDS))
+            // None of these waits, although nothing is being written.
+            for (number in 1..50) assertTrue(link.sendMic(piece(number)))
+            stalled.countDown()
+            val numbers = List(11) { guest.received.poll(5, TimeUnit.SECONDS)!!.payload[0].toInt() }
+            assertEquals(listOf(0) + (41..50), numbers)
+            assertEquals(null, guest.received.poll(300, TimeUnit.MILLISECONDS))
+        }
+    }
+
+    private lateinit var guest: Guest
 }

@@ -1,9 +1,11 @@
 package dev.silas.vmdroid.link
 
 import java.io.IOException
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Receives the sound of Linux. Reconnects between [start] and [close]. */
+/** Receives the sound of Linux and sends it a microphone's. Reconnects between [start] and [close]. */
 class AudioLink(
     /** Whether Linux is far enough to be asked. */
     private val ready: () -> Boolean,
@@ -11,6 +13,8 @@ class AudioLink(
     /** Gets each piece of sound, see [Protocol.AUDIO]. Empty means silence. */
     private val onPcm: (ByteArray) -> Unit,
     private val log: (String) -> Unit,
+    /** Whether a program in Linux listens for a microphone. False again when the connection ends. */
+    private val onListening: (Boolean) -> Unit = {},
 ) {
     @Volatile
     private var closed = false
@@ -18,9 +22,23 @@ class AudioLink(
     @Volatile
     private var current: LinkStream? = null
 
+    @Volatile
+    private var connected = false
+    private val mic = ArrayBlockingQueue<ByteArray>(MIC_PIECES)
+
     private val worker = thread(start = false, name = "audio-link", isDaemon = true) { run() }
 
     fun start() = worker.start()
+
+    /**
+     * Takes at most 20 ms for Linux's microphone, see [Protocol.MIC]. Never waits: if the guest does not keep up,
+     * the oldest are dropped. False if there is no guest or [pcm] is too long.
+     */
+    fun sendMic(pcm: ByteArray): Boolean {
+        if (!connected || pcm.size !in 1..MIC_PIECE_BYTES) return false
+        while (!mic.offer(pcm)) mic.poll()
+        return true
+    }
 
     fun close() {
         closed = true
@@ -36,18 +54,9 @@ class AudioLink(
                 if (ready()) {
                     connect(Protocol.AUDIO_PORT).use { stream ->
                         current = stream
-                        while (!closed) {
-                            val message = Protocol.read(stream.input)
-                            when (message.type) {
-                                Protocol.AUDIO -> {
-                                    if (lastProblem != "") log("sound is connected")
-                                    lastProblem = ""
-                                    onPcm(message.payload)
-                                }
-                                // There is no microphone to start or stop.
-                                Protocol.MIC_ON, Protocol.MIC_OFF -> Unit
-                                else -> throw IOException("unexpected message ${message.type}")
-                            }
+                        serve(stream) {
+                            if (lastProblem != "") log("sound is connected")
+                            lastProblem = ""
                         }
                     }
                 }
@@ -67,7 +76,54 @@ class AudioLink(
         }
     }
 
+    /** Until the connection ends, which throws. */
+    private fun serve(stream: LinkStream, onSound: () -> Unit) {
+        mic.clear()
+        connected = true
+        val writer = thread(name = "audio-link-mic", isDaemon = true) { writeMic(stream) }
+        try {
+            while (!closed) {
+                val message = Protocol.read(stream.input)
+                when (message.type) {
+                    Protocol.AUDIO -> {
+                        onSound()
+                        onPcm(message.payload)
+                    }
+                    Protocol.MIC_ON -> onListening(true)
+                    Protocol.MIC_OFF -> onListening(false)
+                    else -> throw IOException("unexpected message ${message.type}")
+                }
+            }
+        } finally {
+            connected = false
+            onListening(false)
+            writer.interrupt()
+            // It ends by itself, unless the guest hangs without reading. Closing the stream then stops it.
+            writer.join(WRITER_TIMEOUT_MS)
+        }
+    }
+
+    private fun writeMic(stream: LinkStream) {
+        try {
+            while (connected) {
+                val pcm = mic.poll(MIC_POLL_MS, TimeUnit.MILLISECONDS) ?: continue
+                stream.output.write(Protocol.encode(Protocol.MIC, pcm))
+            }
+        } catch (_: InterruptedException) {
+            // The connection has ended.
+        } catch (_: IOException) {
+            // The reading side reports it.
+            stream.cancel()
+        }
+    }
+
     private companion object {
+        const val MIC_PIECE_BYTES = 1920
+
+        /** 200 ms. */
+        const val MIC_PIECES = 10
+        const val MIC_POLL_MS = 200L
+        const val WRITER_TIMEOUT_MS = 500L
         const val RETRY_MS = 1000L
         const val CLOSE_TIMEOUT_MS = 3000L
     }
