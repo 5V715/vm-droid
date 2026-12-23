@@ -7,6 +7,7 @@ import java.io.FileInputStream
 import java.lang.reflect.Array as ReflectArray
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
@@ -141,29 +142,39 @@ class Avf(private val context: Context) {
         MemoryHook.checkAccess()
     }.isSuccess
 
-    /** The Log's line about which options of this kind Android's two config builders have. */
-    fun optionsLine(): String = vmOptionsLine {
-        listOf("Config" to "VirtualMachineConfig\$Builder", "Image" to "VirtualMachineCustomImageConfig\$Builder")
-            .flatMap { (label, name) ->
-                Class.forName("$PACKAGE.$name").methods.map { method ->
-                    Triple(label, method.name, method.parameterTypes.map { it.simpleName })
+    /** The Log's line about which options of this kind Android's two config builders and its raw config have. */
+    fun optionsLine(): String = vmOptionsLine(
+        {
+            listOf("Config" to "VirtualMachineConfig\$Builder", "Image" to "VirtualMachineCustomImageConfig\$Builder")
+                .flatMap { (label, name) ->
+                    Class.forName("$PACKAGE.$name").methods.map { method ->
+                        Triple(label, method.name, method.parameterTypes.map { it.simpleName })
+                    }
                 }
-            }
-    }
+        },
+        {
+            Class.forName(RAW_CONFIG).fields.filterNot { Modifier.isStatic(it.modifiers) }
+                .map { Triple("Raw", it.name, it.type.simpleName) }
+        },
+    )
 
     /**
-     * Whether this Android is known to have no switch for the priority of the VM's CPUs. Without the hidden API
-     * exemption the switch looks missing too, so then it is not known.
+     * Whether this Android is known to have no switch for the priority of the VM's CPUs, neither in the builder nor in
+     * the raw config. Without the hidden API exemption both look missing too, so then it is not known.
      */
-    fun lacksCpuPriority(): Boolean = hiddenApiAllowed() &&
-        runCatching { cpuPriorityMethod(Class.forName("$PACKAGE.VirtualMachineConfig\$Builder")) == null }.getOrDefault(false)
+    fun lacksCpuPriority(): Boolean = hiddenApiAllowed() && runCatching {
+        cpuPriorityMethod(Class.forName("$PACKAGE.VirtualMachineConfig\$Builder")) == null &&
+            rawPriorityField(Class.forName(RAW_CONFIG)) == null
+    }.getOrDefault(false)
 
     /** Creates and boots the VM. Blocks, so call it off the main thread. */
     fun start(spec: VmSpec, onEvent: (String) -> Unit): RunningVm {
         val manager = manager ?: throw AvfException("This phone has no Android Virtualization Framework")
-        val config = buildConfig(spec, onEvent)
+        val (config, priorityByBuilder) = buildConfig(spec)
         val hook = MemoryHook.install()
         hook.region = spec
+        // Before the service gets the config, so that its line precedes a failure that Android reports from there.
+        hook.editRawConfig = { raw -> askRawConfig(raw, spec.cpuPriority, priorityByBuilder, onEvent) }
         // AVF stores the config under the VM's name. The disks are our own files and are not affected.
         runCatching { call(manager, "delete", VM_NAME) }
         val vm = call(manager, "create", VM_NAME, config) ?: throw AvfException("AVF returned no VM")
@@ -176,6 +187,7 @@ class Avf(private val context: Context) {
             throw e
         } finally {
             hook.region = null
+            hook.editRawConfig = null
         }
         if (!hook.applied) {
             runCatching { call(vm, "close") }
@@ -184,7 +196,8 @@ class Avf(private val context: Context) {
         return RunningVm(vm, stopReason)
     }
 
-    private fun buildConfig(spec: VmSpec, onEvent: (String) -> Unit): Any {
+    /** The config, and what came of asking its builder for the priority: null if that was not tried. */
+    private fun buildConfig(spec: VmSpec): Pair<Any, Result<Unit>?> {
         val image = newBuilder("VirtualMachineCustomImageConfig\$Builder")
         call(image, "setName", VM_NAME)
         call(image, "setKernelPath", spec.kernel.path)
@@ -207,10 +220,10 @@ class Avf(private val context: Context) {
         call(config, "setDebugLevel", configClass.getField("DEBUG_LEVEL_FULL").getInt(null))
         call(config, "setVmOutputCaptured", true)
         call(config, "setCustomImageConfig", call(image, "build"))
-        val priority = cpuPriorityMethod(config.javaClass)
-        // Logged before the build, so that it precedes a failure that Android only reports later.
-        cpuPriorityLine(spec.cpuPriority, priority?.let { method -> { method.invoke(config, true) } })?.let(onEvent)
-        return call(config, "build")!!
+        val priority = cpuPriorityMethod(config.javaClass)?.takeIf { spec.cpuPriority }?.let { method ->
+            runCatching<Unit> { method.invoke(config, true) }
+        }
+        return call(config, "build")!! to priority
     }
 
     private fun gpuConfig(backend: GpuBackend): Any? {
@@ -249,6 +262,9 @@ class Avf(private val context: Context) {
         const val FEATURE = "android.software.virtualization_framework"
         const val VM_NAME = "vmdroid"
         internal const val PACKAGE = "android.system.virtualmachine"
+
+        /** What Android's service is given to create the VM. */
+        internal const val RAW_CONFIG = "android.system.virtualizationservice.VirtualMachineRawConfig"
         private const val CAPABILITY_NON_PROTECTED_VM = 2
 
         private fun describe(reason: Int?): String = when (reason) {
@@ -299,6 +315,10 @@ private class MemoryHook private constructor(private val service: Any) {
     @Volatile
     var region: VmSpec? = null
 
+    /** What else to change in the raw config on its way to the service. It must not throw. */
+    @Volatile
+    var editRawConfig: ((Any) -> Unit)? = null
+
     @Volatile
     var applied = false
         private set
@@ -327,6 +347,7 @@ private class MemoryHook private constructor(private val service: Any) {
         ReflectArray.set(files, 0, file)
         raw.javaClass.getField("customMemoryBackingFiles").set(raw, files)
         applied = true
+        editRawConfig?.invoke(raw)
     }
 
     companion object {
@@ -343,7 +364,7 @@ private class MemoryHook private constructor(private val service: Any) {
             binderField()
             instanceMethod()
             Class.forName("$INTERNAL.CustomMemoryBackingFile").getField("rangeStart")
-            Class.forName("$INTERNAL.VirtualMachineRawConfig").getField("customMemoryBackingFiles")
+            Class.forName(Avf.RAW_CONFIG).getField("customMemoryBackingFiles")
         }
 
         @Synchronized

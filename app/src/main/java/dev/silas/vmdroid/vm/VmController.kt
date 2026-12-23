@@ -9,6 +9,7 @@ import dev.silas.vmdroid.avf.Avf
 import dev.silas.vmdroid.avf.GpuBackend
 import dev.silas.vmdroid.avf.RunningVm
 import dev.silas.vmdroid.avf.VmSpec
+import dev.silas.vmdroid.avf.cpuPriorityPassedLine
 import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.files.AndroidTree
 import dev.silas.vmdroid.files.FileServer
@@ -48,7 +49,9 @@ sealed interface VmState {
 
 data class DisplayMode(val width: Int, val height: Int, val fps: Int)
 
-data class VmSettings(val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String, val diskGib: Int, val cpuPriority: Boolean)
+data class VmSettings(
+    val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String, val diskGib: Int, val cpuPriority: Boolean,
+)
 
 /** What limits the lines that Linux can cause in the log. One for a whole run of the VM, with all its boots. */
 private class RunLines(log: (String) -> Unit) {
@@ -169,7 +172,9 @@ class VmController(
         } finally {
             // Also after a normal end: Android logs there why GPU memory was refused, for example.
             Thread.sleep(SYSTEM_LOG_DELAY_MS)
-            SystemLog.read(startedAt).forEach { log("system: $it") }
+            val system = SystemLog.read(startedAt)
+            system.forEach { log("system: $it") }
+            if (settings.cpuPriority) cpuPriorityPassedLine(system)?.let(::log)
         }
     }
 

@@ -1,5 +1,6 @@
 package dev.silas.vmdroid.vm
 
+import dev.silas.vmdroid.avf.isCrosvmArguments
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,8 +25,14 @@ object SystemLog {
         listOf("not readable: ${e.message}")
     }
 
-    fun select(lines: List<String>): List<String> = lines.mapNotNull { line ->
-        val (level, tag, message) = LINE.find(line)?.destructured ?: return@mapNotNull null
-        "$level $tag: ${message.take(4000)}".takeIf { TAGS.containsMatchIn(tag) && !NOISE.containsMatchIn(message) }
-    }.takeLast(LIMIT)
+    fun select(lines: List<String>): List<String> {
+        val ofTheVm = lines.mapNotNull { line ->
+            val (level, tag, message) = LINE.find(line)?.destructured ?: return@mapNotNull null
+            "$level $tag: ${message.take(4000)}".takeIf { TAGS.containsMatchIn(tag) && !NOISE.containsMatchIn(message) }
+        }
+        val last = ofTheVm.takeLast(LIMIT)
+        // What crosvm was started with comes early, and stays also when much follows it.
+        val arguments = ofTheVm.lastOrNull(::isCrosvmArguments)
+        return if (arguments == null || arguments in last) last else listOf(arguments) + last
+    }
 }

@@ -311,13 +311,16 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 
 Linux loses much of a frame's time while an idle virtual CPU waits to get its physical core back from Android
 (measured on the Pixel 9a). A setting, off by default and changeable only while Linux is off, asks Android to
-prioritise the VM's CPUs through the hidden `VirtualMachineConfig.Builder.setShouldBoostUclamp(true)` (crosvm's
-`--boost-uclamp`). Without that method the VM starts as before, the Log says so and the setting is greyed out. A
-refusal at that call is logged and the VM starts without it. A refusal later, when the VM is created or started, is
-a failed start like any other. Each run also logs which options of this kind the two config builders have.
+prioritise the VM's CPUs (crosvm's `--boost-uclamp`). AOSP's `main` branch copies the flag of
+`VirtualMachineConfig.Builder.setShouldBoostUclamp` into app configs, but not into the raw config that a custom image
+like this one becomes. So the app calls that method, where it exists, and also sets the `boostUclamp` field of the raw
+config on its way to the service, where it already adds the display memory. Without method and field the VM starts as
+before, the Log says so and the setting is greyed out. A field that cannot be set is logged and the VM starts without
+the priority. A refusal later, when the VM is created or started, is a failed start like any other. When crosvm's
+arguments arrive in the system log, after the VM has ended, the Log says whether they contain the flag. Each run also
+logs which options of this kind the two config builders and the raw config have.
 
-Unproven on a phone. In AOSP's `main` branch the framework copies the flag into app configs, not into the raw
-config that a custom image like this one becomes, so the switch may change nothing.
+Unproven on a phone: whether Android 17 honours the field, and whether the flag changes anything.
 
 ### Input and clipboard
 

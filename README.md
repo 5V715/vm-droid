@@ -214,9 +214,11 @@ Change them while Linux is off.
 - **Memory:** 2, 3 (default), 4 or 6 GiB.
 - **Give Linux's CPUs priority (experimental):** off by default. Asks Android to run the VM's CPUs at full speed,
   which uses more battery. It is meant against the time Linux loses while an idle virtual CPU waits to get its
-  core back. **It is not proven on a phone:** Android may lack the switch (then it is greyed out), refuse it, or
-  accept it and change nothing. Android's published sources (AOSP) pass it on only for another kind of VM than
-  this one. To see what it does, compare the Log's `Stream:` lines and the frame rate in Linux with it off and on.
+  core back. Android's published sources (AOSP) do not pass the switch on for this kind of VM, so the app also sets
+  it in the raw configuration that it hands to Android. **It is not proven on a phone:** whether Android 17 honours
+  it is unknown. It may lack the switch (then it is greyed out), refuse it, drop it, or take it and change nothing.
+  After Linux has shut down, the Log says whether Android passed it on. To see what it does, compare the Log's
+  `Stream:` lines and the frame rate in Linux with it off and on.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
 - **Disk size:** 8, 16 (default), 32 or 64 GiB, before the install only. Only what is used takes space.

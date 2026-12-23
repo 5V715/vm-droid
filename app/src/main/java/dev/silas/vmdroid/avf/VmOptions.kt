@@ -1,29 +1,38 @@
 package dev.silas.vmdroid.avf
 
+import java.lang.reflect.Field
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 /*
  * What Android offers beyond what the app always sets. The framework's classes don't exist in unit tests, so these
- * take what [Avf] read from them.
+ * take what [Avf] read from them, or stand-ins.
  */
 
-/** Names of methods that could have something to do with how fast the VM runs. */
+/** Names of methods and fields that could have something to do with how fast the VM runs. */
 private val OF_INTEREST = Regex(
     "boost|uclamp|hugepage|cpu|balloon|affinity|priorit|perform|sched|latency|thread|power|idle|vcpu",
     RegexOption.IGNORE_CASE,
 )
 
-private const val OPTIONS_LINE_CHARACTERS = 600
+private const val OPTIONS_LINE_CHARACTERS = 900
 
-/** The Log's line about the methods that [read] returns, each as class, method name and parameter types. */
-internal fun vmOptionsLine(read: () -> List<Triple<String, String, List<String>>>): String {
-    val found = runCatching(read).map { methods ->
-        methods.filter { (_, name) -> OF_INTEREST.containsMatchIn(name) }
+/**
+ * The Log's line about the builders' [methods], each as class, method name and parameter types, and the raw config's
+ * [fields], each as class, field name and type.
+ */
+internal fun vmOptionsLine(
+    methods: () -> List<Triple<String, String, List<String>>>, fields: () -> List<Triple<String, String, String>>,
+): String {
+    val found = runCatching(methods).map { all ->
+        val offered = all.filter { (_, name) -> OF_INTEREST.containsMatchIn(name) }
             .map { (owner, name, parameters) -> "$owner.$name(${parameters.joinToString()})" }
-            .sorted()
-            .joinToString()
-            .ifEmpty { "none of the kind looked for" }
+        val raw = runCatching(fields)
+        val set = raw.getOrDefault(emptyList()).filter { (_, name) -> OF_INTEREST.containsMatchIn(name) }
+            .map { (owner, name, type) -> "$owner.$name:$type" }
+        val problem = raw.exceptionOrNull()?.let { "Raw not readable (${it.javaClass.simpleName})" }
+        ((offered + set).sorted() + listOfNotNull(problem)).joinToString().ifEmpty { "none of the kind looked for" }
     }.getOrElse { "not readable (${it.javaClass.simpleName})" }
     val line = "Android's VM options: $found"
     return if (line.length <= OPTIONS_LINE_CHARACTERS) line else line.take(OPTIONS_LINE_CHARACTERS - 1) + "…"
@@ -34,20 +43,49 @@ internal fun cpuPriorityMethod(builder: Class<*>): Method? = builder.methods.fir
     it.name == "setShouldBoostUclamp" && it.parameterTypes.singleOrNull() == Boolean::class.javaPrimitiveType
 }
 
+/** The same switch in the raw config, which Android makes of the builder's and hands to its service, or null. */
+internal fun rawPriorityField(type: Class<*>): Field? = type.fields.firstOrNull {
+    it.name == "boostUclamp" && it.type == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers)
+}
+
 /**
- * Turns the priority on with [ask] if it is [asked] for, and returns what the Log says about it, if anything.
- * [ask] is null when Android has no switch. A refusal does not keep the VM from starting.
+ * What the Log says about the priority, if it is [asked] for. [ask] sets the raw config's switch, and is null if there
+ * is none. [builder] is what came of the builder's method, and null if there is none. The raw config is what reaches
+ * the VM, so its switch counts first.
  */
-internal fun cpuPriorityLine(asked: Boolean, ask: (() -> Unit)?): String? = when {
-    !asked -> null
-    ask == null -> "Linux's CPUs: this Android has no priority switch"
-    else -> try {
-        ask()
-        "Linux's CPUs: priority asked for"
-    } catch (e: Exception) {
-        // Reflection wraps what the called method threw.
-        val cause = (e as? InvocationTargetException)?.targetException ?: e
+internal fun cpuPriorityLine(asked: Boolean, builder: Result<Unit>?, ask: (() -> Unit)?): String? {
+    if (!asked) return null
+    val done = ask?.let { runCatching(it) } ?: builder ?: return "Linux's CPUs: this Android has no priority switch"
+    return done.fold({ "Linux's CPUs: priority asked for" }) { thrown ->
+        // Reflection wraps what a called method threw.
+        val cause = (thrown as? InvocationTargetException)?.targetException ?: thrown
         val message = cause.message?.lineSequence()?.firstOrNull()?.let { ": $it" }.orEmpty()
         "Linux's CPUs: Android refused the priority (${cause.javaClass.simpleName}$message)"
     }
+}
+
+/** Sets the priority in the [raw] config, if it is [asked] for. Never throws: the VM starts with or without it. */
+internal fun askRawConfig(raw: Any, asked: Boolean, builder: Result<Unit>?, log: (String) -> Unit) {
+    runCatching {
+        if (!asked) return
+        val ask: (() -> Unit)? = runCatching { rawPriorityField(raw.javaClass) }.fold(
+            { field -> field?.let { { it.setBoolean(raw, true) } } },
+            { thrown -> { throw thrown } },
+        )
+        cpuPriorityLine(true, builder, ask)?.let(log)
+    }
+}
+
+/** The VM's manager logs what it starts crosvm with. A tag cannot contain what Linux prints. */
+private val CROSVM_ARGUMENTS = Regex("^[VDIWEF] [^:]*virtmgr[^:]*: Running crosvm with args:")
+private val PRIORITY_ARGUMENT = Regex("""(?<![\w-])--boost-uclamp(?![\w-])""")
+
+/** Whether [line], one of [dev.silas.vmdroid.vm.SystemLog]'s, says what crosvm was started with. */
+internal fun isCrosvmArguments(line: String): Boolean = CROSVM_ARGUMENTS.containsMatchIn(line)
+
+/** What the VM's system log [lines] say about whether crosvm got the priority, or null if they don't say. */
+internal fun cpuPriorityPassedLine(lines: List<String>): String? {
+    val arguments = lines.lastOrNull(::isCrosvmArguments) ?: return null
+    val passed = PRIORITY_ARGUMENT.containsMatchIn(arguments)
+    return "Linux's CPUs: Android ${if (passed) "passed the priority on" else "did not pass the priority on"}"
 }
