@@ -20,6 +20,7 @@ internal object NativeFramebuffer {
     @JvmStatic external fun map(fd: Int, size: Long): Long
     @JvmStatic external fun openAshmem(size: Long): Int
     @JvmStatic external fun reset(base: Long)
+    @JvmStatic external fun wipe(base: Long, size: Long)
     @JvmStatic external fun create(): Long
     @JvmStatic external fun stop(presenter: Long)
     @JvmStatic external fun destroy(presenter: Long)
@@ -34,6 +35,9 @@ internal object NativeFramebuffer {
 class SharedFramebuffer private constructor(val descriptor: ParcelFileDescriptor, private val base: Long) {
     /** Call while no VM is running. */
     fun reset() = NativeFramebuffer.reset(base)
+
+    /** Leaves nothing of the last VM's pictures. Call once it has ended. */
+    fun wipe() = NativeFramebuffer.wipe(base, SIZE)
 
     internal fun present(presenter: Long, surface: Surface, listener: SizeListener): Int =
         NativeFramebuffer.present(presenter, surface, base, SIZE, listener)

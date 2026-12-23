@@ -133,6 +133,7 @@ class VmController(
                 problem?.let(::log)
                 // Before Off: the next start must not be undone by this.
                 clipboard.forget()
+                mutableFramebuffer.value?.wipe()
                 synchronized(this) { mutableState.value = VmState.Off(problem) }
                 onEnd()
             }

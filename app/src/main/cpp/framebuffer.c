@@ -96,6 +96,17 @@ JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_reset(JN
     sync_cache((void *)(uintptr_t)base, sizeof(struct scfb));
 }
 
+// Zeroes everything after a VM has ended, so that its last picture does not stay in memory, and gives the memory
+// back where the kernel allows that. A presenter that still runs finds no valid header and shows nothing.
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_wipe(JNIEnv *env, jclass type, jlong base, jlong size) {
+    (void)env, (void)type;
+    void *memory = (void *)(uintptr_t)base;
+    memset(memory, 0, (size_t)size);
+    // Zeros that only wait in the cache could later overwrite what the next VM draws, see sync_cache.
+    sync_cache(memory, (size_t)size);
+    madvise(memory, (size_t)size, MADV_REMOVE); // without it the zeros stay, which is all that matters
+}
+
 JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_create(JNIEnv *env, jclass type) {
     (void)env, (void)type;
     struct presenter *p = calloc(1, sizeof *p);
