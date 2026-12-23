@@ -5,9 +5,12 @@ plugins {
 }
 
 // The key of the build that gets installed. It is not in this repository, and it only comes from the environment.
+// With -PvmdroidUnsigned=true the release build is unsigned and nothing here reads the key. The App workflow builds
+// that way, because plugins and dependencies run in this process. Its other job signs, without any of them.
+val unsignedRelease = providers.gradleProperty("vmdroidUnsigned").orNull == "true"
 val releaseKeyNames = listOf("VMDROID_KEYSTORE", "VMDROID_KEYSTORE_PASSWORD", "VMDROID_KEY_ALIAS")
-val releaseKey = releaseKeyNames.associateWith { providers.environmentVariable(it).orNull.orEmpty() }
-val missingReleaseKeyNames = releaseKeyNames.filter { releaseKey.getValue(it).isEmpty() }
+val releaseKey = if (unsignedRelease) emptyMap() else releaseKeyNames.associateWith { providers.environmentVariable(it).orNull.orEmpty() }
+val missingReleaseKeyNames = releaseKey.filterValues { it.isEmpty() }.keys.toList()
 
 android {
     namespace = "dev.silas.vmdroid"
@@ -33,7 +36,7 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
-        if (missingReleaseKeyNames.isEmpty()) {
+        if (!unsignedRelease && missingReleaseKeyNames.isEmpty()) {
             create("release") {
                 storeFile = file(releaseKey.getValue("VMDROID_KEYSTORE"))
                 storePassword = releaseKey.getValue("VMDROID_KEYSTORE_PASSWORD")
@@ -54,7 +57,7 @@ android {
             // No R8 yet: there are no keep rules for the WebRTC AAR, whose native code calls Java by name.
             isMinifyEnabled = false
             isShrinkResources = false
-            // Without the key this stays empty, and requireReleaseKey stops the build.
+            // Without the key this stays empty, and requireReleaseKey stops the build, unless it was asked to be unsigned.
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -104,11 +107,13 @@ val buildWeb by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(buildWeb) }
 
-// Never an unsigned release build, nor one with the debug key. Tests and lint need no key.
+// Never an unsigned release build that nobody asked for, nor one with the debug key. Tests and lint need no key.
 val requireReleaseKey by tasks.registering {
     val names = releaseKeyNames
     val missing = missingReleaseKeyNames
+    val unsigned = unsignedRelease
     doLast {
+        if (unsigned) logger.lifecycle("vmdroidUnsigned: this release APK is unsigned and cannot be installed.")
         if (missing.isNotEmpty()) {
             throw GradleException(
                 "A release build needs the signing key. Set the environment variables ${names.joinToString()}. " +
