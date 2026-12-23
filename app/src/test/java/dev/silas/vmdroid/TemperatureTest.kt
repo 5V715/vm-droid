@@ -1,7 +1,10 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.vm.Temperature
+import dev.silas.vmdroid.vm.Thermometer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class TemperatureTest {
@@ -36,5 +39,58 @@ class TemperatureTest {
         temperature.end()
         temperature.changed(3)
         assertEquals(listOf("Phone temperature: light"), log)
+    }
+
+    /** Android refuses to remove a listener that it does not have. */
+    private class Phone(val broken: Set<String> = emptySet()) : Thermometer {
+        var listener: ((Int) -> Unit)? = null
+        private fun check(what: String) = check(what !in broken) { "$what\nis broken" }
+
+        override val status: Int get() = 1.also { check("status") }
+        override fun listen(onChange: (Int) -> Unit) {
+            check("listen")
+            listener = onChange
+        }
+
+        override fun stopListening() {
+            check("stop")
+            requireNotNull(listener) { "Listener was not added" }
+            listener = null
+        }
+    }
+
+    @Test
+    fun changesAreSaidWhileTheVmRuns() {
+        val phone = Phone()
+        val result = temperature.during(phone) {
+            val listener = phone.listener!!
+            listener(1)
+            listener(2)
+            listener
+        }
+        assertNull("the listener is removed", phone.listener)
+        result(3)
+        assertEquals(listOf("Phone temperature: light", "Phone temperature: moderate"), log)
+    }
+
+    @Test
+    fun aPhoneThatDoesNotSayStillRunsTheVm() {
+        assertEquals("ran", temperature.during(Phone(setOf("status"))) { "ran" })
+        assertEquals(listOf("Phone temperature: not available"), log)
+    }
+
+    @Test
+    fun aPhoneThatTakesNoListenerStillRunsTheVm() {
+        assertEquals("ran", temperature.during(Phone(setOf("listen"))) { "ran" })
+        assertEquals(listOf("Phone temperature: light", "Phone temperature: not available"), log)
+    }
+
+    @Test
+    fun aListenerThatCannotBeRemovedDoesNotHideHowTheVmEnded() {
+        assertEquals("ran", temperature.during(Phone(setOf("stop"))) { "ran" })
+        val phone = Phone()
+        val problem = assertThrows(IllegalStateException::class.java) { temperature.during(phone) { error("the VM") } }
+        assertEquals("the VM", problem.message)
+        assertNull(phone.listener)
     }
 }
