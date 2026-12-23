@@ -13,7 +13,6 @@ import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.files.AndroidTree
 import dev.silas.vmdroid.files.FileServer
 import dev.silas.vmdroid.link.AudioLink
-import dev.silas.vmdroid.link.AudioVsockStream
 import dev.silas.vmdroid.link.ClipboardSync
 import dev.silas.vmdroid.link.DiskLink
 import dev.silas.vmdroid.link.FileLink
@@ -24,6 +23,7 @@ import dev.silas.vmdroid.link.GuestLines
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.link.VsockStream
 import dev.silas.vmdroid.link.WaitSupport
+import dev.silas.vmdroid.link.audioStream
 import dev.silas.vmdroid.stream.MicIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -181,7 +181,7 @@ class VmController(
         var control: ControlLink? = null
         val waitSupport = WaitSupport(::log)
         val audio = AudioLink(
-            { guestInfo.get() != null && !rejected() }, { AudioVsockStream(running.connect(it), waitSupport) },
+            { guestInfo.get() != null && !rejected() }, { audioStream(running.connect(it), waitSupport) },
             { onSound(it) }, ::log, mic::linuxListens,
         )
         val files = FileLink({ guestInfo.get() != null && !rejected() }, running::connect, ::fileServer, ::log)

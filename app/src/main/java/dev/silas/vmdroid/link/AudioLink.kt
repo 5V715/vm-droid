@@ -109,15 +109,13 @@ class AudioLink(
         }
     }
 
-    /** Also fails if writing did: a guest that goes on sending would keep a cancelled stream readable. */
+    /** If writing failed, which cancels the stream, it fails with that. */
     private fun read(stream: LinkStream, writeProblem: AtomicReference<IOException>): Protocol.Message {
-        val message = try {
-            Protocol.read(stream.input)
+        try {
+            return Protocol.read(stream.input)
         } catch (e: IOException) {
             throw writeProblem.get() ?: e
         }
-        writeProblem.get()?.let { throw it }
-        return message
     }
 
     private fun writeMic(stream: LinkStream, problem: AtomicReference<IOException>) {

@@ -1,7 +1,7 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.link.AudioLink
-import dev.silas.vmdroid.link.BoundedOutput
+import dev.silas.vmdroid.link.AudioStream
 import dev.silas.vmdroid.link.LinkStream
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.link.WaitSupport
@@ -214,14 +214,16 @@ class AudioLinkTest {
     }
 
     /** The guest's side as [Guest], the app's writes as on the phone. */
-    private inner class HangingGuest(val port: HangingPort, private val guest: Guest = Guest()) : LinkStream by guest {
-        override val output = BoundedOutput(port, WaitSupport(log::add))
+    private inner class HangingGuest(val port: HangingPort, private val guest: Guest = Guest()) :
+        LinkStream by AudioStream(Uncancelled(guest), port, WaitSupport(log::add)) {
         val speak get() = guest.speak
         val closed get() = guest.closed
         fun say(type: Int, payload: ByteArray = ByteArray(0)) = guest.say(type, payload)
+    }
 
-        /** Like the phone's, reading only fails once nothing more comes. */
-        override fun cancel() = output.cancel()
+    /** Like the phone's connection as long as something comes: that it was cancelled is not noticed. */
+    private class Uncancelled(guest: Guest) : LinkStream by guest {
+        override fun cancel() = Unit
     }
 
     private fun hanging(guest: HangingGuest, test: (AudioLink) -> Unit) {
@@ -279,6 +281,22 @@ class AudioLinkTest {
             while (line !in log && System.nanoTime() < deadline) Thread.sleep(10)
             assertTrue(log.toString(), line in log)
         }
+    }
+
+    @Test
+    fun aGuestThatTricklesOneLargeMessageLosesTheConnectionToo() {
+        val guest = HangingGuest(HangingPort(speed = 20))
+        hanging(guest) { link ->
+            link.sendMic(piece(1))
+            guest.speak.write(Protocol.encode(Protocol.AUDIO, ByteArray(1024 * 1024)), 0, 5)
+            val deadline = System.nanoTime() + 5_000_000_000
+            while (!guest.closed.await(20, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline) {
+                guest.speak.write(0)
+                guest.speak.flush()
+            }
+            assertEquals("closed", 0, guest.closed.count)
+        }
+        assertEquals("the message never came", 0, pcm.size)
     }
 
     @Test

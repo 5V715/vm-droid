@@ -85,22 +85,9 @@ class VsockStream(private val descriptor: ParcelFileDescriptor) : LinkStream {
     }
 }
 
-/**
- * [VsockStream] for the audio link, whose writer must not wait for ever for a guest that stopped reading.
- *
- * Shutting the connection down would free a waiting writer, but a Pixel 9a with Android 17 refuses that (EACCES).
- */
-class AudioVsockStream private constructor(
-    private val stream: VsockStream, override val output: BoundedOutput,
-) : LinkStream by stream {
-    constructor(descriptor: ParcelFileDescriptor, support: WaitSupport) :
-        this(VsockStream(descriptor), BoundedOutput(VsockWritePort(descriptor.fileDescriptor), support))
-
-    override fun cancel() {
-        output.cancel()
-        stream.cancel()
-    }
-}
+/** The guest's connection [descriptor] for the audio link. */
+fun audioStream(descriptor: ParcelFileDescriptor, support: WaitSupport): LinkStream =
+    AudioStream(VsockStream(descriptor), VsockWritePort(descriptor.fileDescriptor), support)
 
 /**
  * Writing without blocking. Waiting alone is not enough: Linux's vsock reports room as soon as there is one byte, and a
