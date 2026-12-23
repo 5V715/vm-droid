@@ -25,13 +25,13 @@ Everything else below is Claude's call and open to correction.
 2. The phone shows an address and a one-time code. A browser on the same network opens the address,
    enters the code and gets the desktop in the full window.
 3. Picture as H.264 from the phone's hardware encoder, keyboard and mouse from the browser, sound
-   from Linux in the browser, text clipboard both ways.
+   from Linux in the browser, the microphone of the browser's computer in Linux, text clipboard both ways.
 4. The desktop takes the size of the browser window and follows when it changes.
 5. The VM keeps running with the phone's screen off and when the browser disconnects. Stopping the
    VM locks the storage again.
 6. The app shows which renderer is really active, as glass-vm does.
 
-**Later, in this order:** browser microphone and controllers; file upload and download in the page;
+**Later, in this order:** controllers in the browser; file upload and download in the page;
 a trusted certificate for LAN addresses; the relay with a VM list; several VMs.
 
 **Non-goals:** external display output and the phone as touchpad (that is glass-vm), x86 programs.
@@ -207,6 +207,21 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   voices are off. Browsers get stereo only if the offer says `stereo=1`, so the page adds it. Picture and
   sound are separate streams, because a browser holds the picture back to match the sound of the same
   stream. The page plays the sound in its own audio element, which may need a first click.
+- **Microphone:** the browser's microphone comes back on the same audio transceiver. The page offers it
+  `sendrecv` from the start with no track, and the phone answers `sendrecv`, so switching the microphone on
+  is only a `replaceTrack`: a second offer would replace the whole connection. Outcome of the spike, from
+  the bytecode and the native code of `io.github.webrtc-sdk:android:150.7871.10`: with
+  `PeerConnection.setAudioPlayout(false)`, set before the offer is taken in, libwebrtc makes no
+  `android.media.AudioTrack` at all, and a timer of its own asks for the received sound every 10 ms
+  instead. An `AudioTrackSink` on the receiver's track therefore still gets it (16-bit PCM in the
+  decoder's rate and channels, on a thread of libwebrtc). `setSpeakerMute(true)` is set as well, so that
+  even an output opened by mistake would be silent. The app makes 48 kHz mono pieces of 20 ms and sends
+  them as 8 MIC on vsock 7001, at most 200 ms waiting, only while the guest has said 22 MIC_ON and the page
+  says that its microphone is on. On `control`: 39 MIC_WANTED to the page (`u8`, whether a program in Linux
+  listens; when the channel opens and on each change) and 40 MIC_STATE from the page (`u8`, 1 on, 0 off).
+  The page asks for the microphone only on a click on its button, and stops it when the connection ends or
+  the tab was hidden for 60 seconds. Echo cancellation is the browser's. Nothing is recorded or logged, the
+  phone's own microphone stays closed, and the app has no `RECORD_AUDIO`.
 - **Latency:** the page asks the browser to hold the picture back by 0 ms and the sound by 40 ms
   (`jitterBufferTarget`, and Chromium's older `playoutDelayHint`). These are hints; the statistics show
   the browser's real buffer. "Smooth playback" in the toolbar gives the picture's buffer back to the
@@ -238,7 +253,7 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 
 - One ordered, reliable data channel `control` carries glass-vm's control messages unchanged in
   format, so `ControlLink` forwards them to vsock 7000 after checking type and length. Allowed from
-  the browser: INPUT, TEXT, CLIPBOARD and the new size request. SHUTDOWN is not accepted from the page.
+  the browser: INPUT, TEXT, CLIPBOARD, the new size request and MIC_STATE. SHUTDOWN is not accepted from the page.
 - **Keyboard:** `KeyboardEvent.code` maps to Linux key codes (a table in `web/`, tested against
   glass-vm's `Keys`). Linux applies the layout, set in the app's settings as in glass-vm. In full
   screen the page uses the Keyboard Lock API where the browser has it (Chromium), so Esc, Alt+Tab and

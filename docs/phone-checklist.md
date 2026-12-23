@@ -120,5 +120,16 @@ browser on the same Wi-Fi.
 - [ ] The pointer follows the mouse the same or better than before, also in fast circles, and clicks, double clicks and drags land where
       the pointer is. The same with Lock pointer: a movement and its way back end in the same place.
 - [ ] Sound still plays, and is not noticeably out of sync with the picture (expect up to about 50 ms), also after ten minutes.
+- [ ] Microphone: start `arecord -f cd -d 5 test.wav` in Linux. The toolbar says "A program in Linux is listening for a microphone";
+      the browser has not asked for anything. Click Microphone, allow it, record again and play the file: it is the computer's
+      microphone, at the right pitch and speed, without gaps. After the recording the hint goes away. Also try a web call in Chromium.
+- [ ] The browser shows its recording indicator only while Microphone is on. It goes off with the button, when the connection drops, and
+      after the tab was hidden for a minute.
+- [ ] While the microphone is on, nothing of it is heard from the phone's speaker, also with the phone's volume turned up, the phone
+      shows no microphone indicator, and its privacy dashboard lists no microphone use by VM Droid.
+- [ ] Linux's sound still plays while the microphone is on, without crackling, and the picture is no later than without it. In a call
+      on loudspeakers the other side hears no echo of itself.
+- [ ] Refuse the microphone in the browser: the toolbar says "This browser did not allow the microphone." and the button is off.
+      Try Chrome, Firefox and Safari.
 - [ ] Each address in the app has the right label: Wi-Fi, USB, Hotspot. (A hotspot on a `wlan` interface says Wi-Fi.)
 - [ ] After a reconnect the statistics show no negative or absurd numbers.
