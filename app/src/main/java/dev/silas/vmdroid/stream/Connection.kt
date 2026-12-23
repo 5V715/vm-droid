@@ -76,6 +76,10 @@ internal class Connection(
     private val watch = PictureWatch()
     private var stoppedBefore = false
     private val meter = StatsMeter()
+    private val handedIn = HandedIn()
+    private val report = StreamReport()
+    private val path = StreamPath(SystemClock::elapsedRealtime, network)
+    private val health = StreamHealth(SystemClock::elapsedRealtime)
     private val tick = Runnable { guarded { everySecond() } }
     private val retry = Runnable {
         guarded {
@@ -166,6 +170,7 @@ internal class Connection(
         when (state) {
             PeerConnection.PeerConnectionState.CONNECTED -> {
                 route.connected()
+                health.connected()
                 everySecond()
             }
             PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.CLOSED -> {
@@ -194,16 +199,23 @@ internal class Connection(
             .also { capturer = it }
         // The memory appears with the first start of the VM.
         if (!capturer.started) framebuffer.value?.let(capturer::start)
-        if (watch.isStill(capturer.posted)) capturer.repeat()
-        peer.getStats { report ->
-            val video = report.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
-            if (video != null) onThread { read(video.members, video.timestampUs) }
+        val posted = capturer.posted
+        if (watch.isStill(posted)) capturer.repeat()
+        val offered = handedIn.perSecond(posted, SystemClock.elapsedRealtime())
+        peer.getStats { all ->
+            val entries = all.statsMap.mapValues { (_, entry) -> StatsEntry(entry.type, entry.members) }
+            val video = all.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
+            onThread {
+                if (peer.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return@onThread
+                report.selectedPair(entries)?.let(path::update)?.let(log)
+                if (video != null) read(video.members, video.timestampUs, entries, offered)
+            }
         }
     }
 
-    private fun read(members: Map<String, Any?>, timestampUs: Double) {
-        if (peer.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return
+    private fun read(members: Map<String, Any?>, timestampUs: Double, all: Map<String, StatsEntry>, offered: Int?) {
         val stats = meter.update(members, timestampUs)
+        health.update(report.reading(all, timestampUs, stats.kbps, offered)).forEach(log)
         showStats(stats)
         // One that does not fit is no loss: the next comes in a second.
         deliver(listOf(PhoneStats.message(stats)))

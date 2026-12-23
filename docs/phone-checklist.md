@@ -122,7 +122,9 @@ browser on the same Wi-Fi.
 - [ ] After opening the page while still logged in, the toolbar says "Sound is off — click to turn it on" where the browser wants a click; any
       click or key on the desktop starts the sound. Try Chrome, Firefox and Safari.
 - [ ] USB tethering, with the phone's Wi-Fi still connected: log in on the address of the USB network. The desktop appears, and the app's
-      Log has "Network interfaces: …" and "Stream address offered: …" lines with that address.
+      Log has "Network interfaces: …" and "Stream address offered: …" lines with that address. Note the "Stream path: …" line (it
+      should name the USB interface, such as `ncm0`, not `wlan0`) and any "Stream is slow: …" line, after a minute of moving
+      windows or a video too.
 - [ ] The mobile-data address does not answer. With Wi-Fi and mobile data on, find it with `adb shell ip -br addr` (an
       `rmnet…` or `ccmni…` interface) and run `adb shell curl -k -m 5 https://<that address>:8443/`: it fails at once. With the
       Wi-Fi address it prints the page. The same with a VPN's address (`tun0`), if there is one: it must fail.
@@ -137,9 +139,10 @@ browser on the same Wi-Fi.
       (`ip route`), which must fail too.
 - [ ] If the app lists an address in brackets (IPv6), log in on it: `https://[…]:8443`. The app binds only the IPv4 wildcard, so
       if the page does not load, the app must stop listing these addresses or bind IPv6 too.
-- [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access.
+- [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access. Note the Log's
+      "Stream path: …" line and any "Stream is slow: …" line each time.
 - [ ] With a VPN on the phone (and Wi-Fi on): note whether the page loads and the desktop appears on the Wi-Fi address,
-      which addresses the app lists (none of the VPN), and the Log's "Stream address …" lines. A browser behind another router is
+      which addresses the app lists (none of the VPN), and the Log's "Stream address …" and "Stream path: …" lines and any "Stream is slow: …" line. A browser behind another router is
       refused if its address falls into the VPN's range (such as 10.2.0.7 with a VPN of 10.0.0.0/8): that is intended. The README says that this is
       not tried: update it with the result.
 - [ ] A short sound right after a silence, such as a notification, plays without a click or a gap in its first moments.

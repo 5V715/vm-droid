@@ -7,6 +7,14 @@ import kotlin.math.roundToInt
 /** What keeps the encoder from a better picture. In the order of their numbers in PHONE_STATS. */
 enum class Limitation { NONE, CPU, BANDWIDTH, OTHER }
 
+/** What libwebrtc's `qualityLimitationReason` means. */
+internal fun limitation(reason: Any?) = when (reason) {
+    null, "none" -> Limitation.NONE
+    "cpu" -> Limitation.CPU
+    "bandwidth" -> Limitation.BANDWIDTH
+    else -> Limitation.OTHER
+}
+
 /** What the browser is being sent. */
 data class StreamStats(
     val width: Int,
@@ -50,13 +58,6 @@ internal class StatsMeter {
         // Smaller than before: the counters started again.
         if (newFrames == null || spent == null || newFrames <= 0 || !spent.isFinite() || spent < 0) return null
         return (spent * 1000 / newFrames).toFloat()
-    }
-
-    private fun limitation(reason: Any?) = when (reason) {
-        null, "none" -> Limitation.NONE
-        "cpu" -> Limitation.CPU
-        "bandwidth" -> Limitation.BANDWIDTH
-        else -> Limitation.OTHER
     }
 
     // Counters come as Long, BigInteger or Double, and are missing before the first picture.

@@ -5,6 +5,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketException
+import java.net.UnknownHostException
 
 /** The phone's interfaces as last read, so that not every connection has to read them. Safe from any thread. */
 class LocalNetwork(private val read: () -> List<Addresses.Interface>? = Addresses::current) {
@@ -29,6 +30,12 @@ class LocalNetwork(private val read: () -> List<Addresses.Interface>? = Addresse
 
     /** See [Addresses.hiding]. */
     fun hiding(address: String): String? = Addresses.hiding(address, interfaces)
+
+    /** See [Addresses.interfaceOf]. */
+    fun interfaceOf(address: String): String? = Addresses.interfaceOf(address, interfaces)
+
+    /** See [Addresses.nameable]. */
+    fun nameable(browser: String): String? = Addresses.nameable(browser, interfaces)
 }
 
 /**
@@ -161,6 +168,35 @@ object Addresses {
             return owner.name.takeUnless { owner.kind != null && !isLinkLocalIpv6(found) }
         }
         return "unknown interface"
+    }
+
+    /** The name of the interface that [address], one of this phone without brackets, belongs to. Null if there is none. */
+    fun interfaceOf(address: String, interfaces: List<Interface>): String? =
+        inUrl(address).let { host -> interfaces.firstOrNull { owner -> owner.addresses.any { host(it) == host } }?.name }
+
+    /**
+     * [browser], the address of a browser as text, as the log may name it: only if it is in the subnet of an interface
+     * of the local network, by the same rules as [isFromElsewhere] and [hiding]. Otherwise null, also if it is one of
+     * this phone that is not local, or no address at all. Never looks up a name.
+     */
+    fun nameable(browser: String, interfaces: List<Interface>): String? {
+        val address = parsed(browser) ?: return null
+        if (isLinkLocalIpv6(address) || interfaces.any { !it.isLocal && address in it.addresses }) return null
+        return host(address).takeIf { interfaces.any { it.isLocal && it.subnets.any { subnet -> address in subnet } } }
+    }
+
+    private fun parsed(address: String): InetAddress? {
+        val numeric = when {
+            ':' in address -> address.all { it in "0123456789abcdefABCDEF:." }
+            else -> address.split('.').let { parts ->
+                parts.size == 4 && parts.all { part -> part.length in 1..3 && part.all { it in '0'..'9' } && part.toInt() <= 255 }
+            }
+        }
+        return try {
+            if (numeric) InetAddress.getByName(address) else null
+        } catch (_: UnknownHostException) {
+            null
+        }
     }
 
     fun read(interfaces: List<NetworkInterface>): List<Interface> = interfaces.mapNotNull(::read)

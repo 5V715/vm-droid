@@ -2,6 +2,7 @@ package dev.silas.vmdroid.vm
 
 import android.content.Context
 import android.os.Build
+import android.os.PowerManager
 import android.os.StatFs
 import android.system.Os
 import android.system.OsConstants
@@ -138,7 +139,7 @@ class VmController(
                     onBroken = { if (settings.graphics == GraphicsChoice.AUTO) store.markBroken(it.name) },
                     stopped = { stopRequested }, ::log,
                 )
-                problem = sequence.run { bootAndLog(settings, it, keys, sequence, run) }
+                problem = watchingTemperature { sequence.run { bootAndLog(settings, it, keys, sequence, run) } }
             } catch (e: Exception) {
                 problem = e.message ?: e.toString()
             } finally {
@@ -153,6 +154,21 @@ class VmController(
             }
         }
         return true
+    }
+
+    /** A warm phone slows itself down. Needs no permission. The listener is called on the main thread. */
+    private fun <T> watchingTemperature(action: () -> T): T {
+        val power = context.getSystemService(PowerManager::class.java)
+        val temperature = Temperature(::log)
+        val listener = PowerManager.OnThermalStatusChangedListener(temperature::changed)
+        temperature.changed(power.currentThermalStatus)
+        power.addThermalStatusListener(listener)
+        try {
+            return action()
+        } finally {
+            temperature.end()
+            power.removeThermalStatusListener(listener)
+        }
     }
 
     /** One boot, with what Android's own processes logged about it. */
