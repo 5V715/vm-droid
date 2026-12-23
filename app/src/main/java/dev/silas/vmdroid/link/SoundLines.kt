@@ -1,5 +1,8 @@
 package dev.silas.vmdroid.link
 
+import dev.silas.vmdroid.avf.AvfException
+import java.io.IOException
+
 /** The audio link's lines in the log about its connection. Only used on one thread. */
 class SoundLines(
     private val log: (String) -> Unit,
@@ -36,6 +39,11 @@ class SoundLines(
     }
 }
 
-/** What [problem] says, or its class if it says nothing. AVF's messages go on with a "Caused by:" on lines of their own. */
-internal fun firstLine(problem: Exception): String =
-    problem.message?.lineSequence()?.firstOrNull()?.trim()?.ifEmpty { null } ?: problem.javaClass.name
+/**
+ * What [problem] says, or its class if it says nothing. An exception that is not expected of a connection is named too,
+ * as its message alone may mean little. AVF's messages go on with a "Caused by:" on lines of their own.
+ */
+internal fun firstLine(problem: Exception): String {
+    val said = problem.message?.lineSequence()?.firstOrNull()?.trim()?.ifEmpty { null } ?: return problem.javaClass.name
+    return if (problem is IOException || problem is AvfException) said else "${problem.javaClass.simpleName}: $said"
+}

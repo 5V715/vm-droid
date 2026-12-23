@@ -1,5 +1,6 @@
 package dev.silas.vmdroid
 
+import dev.silas.vmdroid.avf.AvfException
 import dev.silas.vmdroid.link.SoundLines
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,6 +27,14 @@ class SoundLinesTest {
         time += 30_000
         lines.failed(IOException("\n"))
         assertEquals(listOf("no sound: java.io.EOFException", "no sound: java.io.IOException"), log)
+    }
+
+    @Test
+    fun aProblemThatNobodyExpectedIsNamedByItsClassToo() {
+        lines.failed(IllegalStateException("x\ny"))
+        time += 30_000
+        lines.failed(AvfException("connectVsock failed: y"))
+        assertEquals(listOf("no sound: IllegalStateException: x", "no sound: connectVsock failed: y"), log)
     }
 
     @Test
