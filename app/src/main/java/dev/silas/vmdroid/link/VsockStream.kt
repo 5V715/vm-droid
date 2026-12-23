@@ -41,6 +41,8 @@ class CancellableInput(private val descriptor: FileDescriptor) : InputStream() {
                 }
                 readSome(buffer, offset, length)?.let { return it }
                 if (cancelled) throw IOException("closed")
+                // Defensive: polling said that there is something, so this should not happen. If it does, it must not spin.
+                Thread.sleep(PAUSE_MS)
             }
         } catch (e: ErrnoException) {
             throw IOException(e)
@@ -57,6 +59,7 @@ class CancellableInput(private val descriptor: FileDescriptor) : InputStream() {
 
     private companion object {
         const val POLL_MS = 100
+        const val PAUSE_MS = 10L
     }
 }
 
