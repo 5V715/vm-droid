@@ -36,19 +36,23 @@ sudo cp "$here/libglassvm_gpu_apps.so" "$installed"
 run() {
     echo "=== $1 ==="
     shift
-    env "$@" GLASSVM_VK_STATS=1 timeout 9 stdbuf -oL es2gears_wayland 2>&1 | grep -E "vkstats|FPS|rror" | tail -n 5
+    local extra=""
+    if [ "$1" = "-fullscreen" ]; then extra=-fullscreen; shift; fi
+    env "$@" GLASSVM_VK_STATS=1 timeout 9 stdbuf -oL es2gears_wayland $extra 2>&1 | grep -E "vkstats|FPS|rror" | tail -n 4 \
+        | sed -E 's/ \| flush=.*mapped=[0-9]+//; s/clean=[0-9.]+ms\/[0-9.]+MB skipped=[0-9]+//'
 }
-run "as it is"
-run "without frame pacing" vblank_mode=0
+mode() { wlr-randr --json | python3 -c 'import json,sys; o=json.load(sys.stdin)[0]; m=[m for m in o["modes"] if m.get("current")][0]; print(o["name"], m["width"], m["height"], round(m["refresh"]))'; }
+read -r output width height hz < <(mode)
+echo "spike: the desktop is $output ${width}x${height} at $hz Hz"
 
-echo "=== where the program waits (system calls by wall time, 8 s, with frame pacing) ==="
-timeout 8 strace -f -c -w -o "$HOME/spike-strace.txt" es2gears_wayland >/dev/null 2>&1
-head -n 14 "$HOME/spike-strace.txt"
+run "small window" 
+run "full screen" -fullscreen
+run "full screen, without frame pacing" -fullscreen vblank_mode=0
 
-echo "=== which calls to the GPU device (ioctl) take long: the 12 slowest of 8 s ==="
-timeout 8 strace -f -T -e trace=ioctl,poll,ppoll,futex -o "$HOME/spike-calls.txt" es2gears_wayland >/dev/null 2>&1
-sed -E 's/^([0-9]+) +//' "$HOME/spike-calls.txt" | awk -F'<' '{t=$NF; sub(/>.*/,"",t); print t, $0}' | sort -rn | head -n 12 | cut -c1-200
-echo "=== how many of each ==="
-sed -E 's/^([0-9]+) +//; s/\(.*//' "$HOME/spike-calls.txt" | sort | uniq -c | sort -rn | head -n 6
-echo "=== ioctl requests seen ==="
-grep -o 'ioctl([0-9]*, [A-Z_a-z0-9x()|, ]*' "$HOME/spike-calls.txt" | sed -E 's/ioctl\([0-9]+, //; s/,.*//' | sort | uniq -c | sort -rn | head -n 8
+echo "spike: setting the desktop to 120 Hz for two runs"
+wlr-randr --output "$output" --custom-mode "${width}x${height}@120" && sleep 1
+back() { wlr-randr --output "$output" --custom-mode "${width}x${height}@${hz}"; echo "spike: the desktop is back at $hz Hz"; }
+trap 'back; restore' EXIT
+echo "spike: now $(mode)"
+run "small window at 120 Hz"
+run "full screen at 120 Hz" -fullscreen
