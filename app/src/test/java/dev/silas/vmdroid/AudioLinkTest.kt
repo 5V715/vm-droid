@@ -2,9 +2,9 @@ package dev.silas.vmdroid
 
 import dev.silas.vmdroid.link.AudioLink
 import dev.silas.vmdroid.link.AudioStream
+import dev.silas.vmdroid.link.LinkLines
 import dev.silas.vmdroid.link.LinkStream
 import dev.silas.vmdroid.link.Protocol
-import dev.silas.vmdroid.link.SoundLines
 import dev.silas.vmdroid.link.WaitSupport
 import dev.silas.vmdroid.link.WritePort
 import org.junit.Assert.assertArrayEquals
@@ -35,7 +35,7 @@ class AudioLinkTest {
 
     private val pcm = CopyOnWriteArrayList<ByteArray>()
     private val log = CopyOnWriteArrayList<String>()
-    private val lines = SoundLines(log::add)
+    private val lines = LinkLines("sound", log::add)
 
     /** What the link makes of one connection on which the guest sends [bytes]. */
     private fun receive(bytes: ByteArray) {
@@ -46,7 +46,7 @@ class AudioLinkTest {
             if (connected) throw IOException("once is enough")
             connected = true
             Stream(bytes)
-        }, pcm::add, SoundLines({
+        }, pcm::add, LinkLines("sound", {
             log += it
             // Every connection here ends with a problem, at the latest because nothing more comes.
             if (it.startsWith("no sound: ")) ended.countDown()

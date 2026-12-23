@@ -1,16 +1,16 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.avf.AvfException
-import dev.silas.vmdroid.link.SoundLines
+import dev.silas.vmdroid.link.LinkLines
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.EOFException
 import java.io.IOException
 
-class SoundLinesTest {
+class LinkLinesTest {
     private val log = mutableListOf<String>()
     private var time = 0L
-    private val lines = SoundLines(log::add) { time }
+    private val lines = LinkLines("sound", log::add) { time }
 
     private fun fail(message: String) = lines.failed(IOException(message))
 
@@ -90,5 +90,21 @@ class SoundLinesTest {
         }
         lines.connected()
         assertEquals(List(20) { "no sound: problem $it" } + "sound is connected", log)
+    }
+
+    @Test
+    fun theSharedFolderHasLinesOfItsOwn() {
+        val folder = LinkLines("shared folder", log::add) { time }
+        repeat(6) {
+            lines.connected()
+            folder.connected()
+            folder.failed(IOException("the guest closed it\nCaused by: x"))
+            time += 30_000
+        }
+        val round = listOf("shared folder is connected", "no shared folder: the guest closed it")
+        val more = "Linux keeps losing the shared folder's connection; further lines of this kind are left out"
+        assertEquals(listOf("sound is connected") + List(5) { round }.flatten() + more, log)
+        fail("only the shared folder's lines are used up")
+        assertEquals("no sound: only the shared folder's lines are used up", log.last())
     }
 }

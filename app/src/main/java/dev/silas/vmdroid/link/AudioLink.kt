@@ -14,7 +14,7 @@ class AudioLink(
     /** Gets each piece of sound, see [Protocol.AUDIO]. Empty means silence. */
     private val onPcm: (ByteArray) -> Unit,
     /** For the whole run of the VM. */
-    private val lines: SoundLines,
+    private val lines: LinkLines,
     /** Whether a program in Linux listens for a microphone. False again when the connection ends. */
     private val onListening: (Boolean) -> Unit = {},
 ) {

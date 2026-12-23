@@ -20,8 +20,8 @@ import dev.silas.vmdroid.link.CancellableInput
 import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
 import dev.silas.vmdroid.link.GuestLines
+import dev.silas.vmdroid.link.LinkLines
 import dev.silas.vmdroid.link.Protocol
-import dev.silas.vmdroid.link.SoundLines
 import dev.silas.vmdroid.link.VsockStream
 import dev.silas.vmdroid.link.WaitSupport
 import dev.silas.vmdroid.link.audioStream
@@ -53,7 +53,8 @@ data class VmSettings(val graphics: GraphicsChoice, val memoryMib: Int, val keyb
 /** What limits the lines that Linux can cause in the log. One for a whole run of the VM, with all its boots. */
 private class RunLines(log: (String) -> Unit) {
     val guestLines = GuestLines(log)
-    val soundLines = SoundLines(log)
+    val soundLines = LinkLines("sound", log)
+    val folderLines = LinkLines("shared folder", log)
     val waitSupport = WaitSupport(log)
 }
 
@@ -193,7 +194,9 @@ class VmController(
             { guestInfo.get() != null && !rejected() }, { audioStream(running.connect(it), run.waitSupport) },
             { onSound(it) }, run.soundLines, mic::linuxListens,
         )
-        val files = FileLink({ guestInfo.get() != null && !rejected() }, running::connect, ::fileServer, ::log)
+        val files = FileLink(
+            { guestInfo.get() != null && !rejected() }, { VsockStream(running.connect(it)) }, ::fileServer, run.folderLines,
+        )
         val collectors = mutableListOf<CancellableInput>()
         try {
             // Both streams must be drained, or the VM blocks when their pipes are full.
