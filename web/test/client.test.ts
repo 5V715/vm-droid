@@ -10,11 +10,14 @@ function client(others?: Others) {
   const links: { events: LinkEvents; closed: boolean }[] = [];
   const shown: unknown[] = [];
   const sounds: unknown[] = [];
+  const tracks: unknown[] = [];
+  /** For each end of a connection, whether its link was closed by then. */
+  const ends: unknown[] = [];
   const value = new Client(
     (events) => {
       const link = { events, closed: false };
       links.push(link);
-      return { send: () => true, close: () => { link.closed = true; }, stats: async () => null, rebuffer: () => {} };
+      return { send: () => true, close: () => { link.closed = true; }, stats: async () => null, rebuffer: () => {}, microphone: async (track) => void tracks.push(track) };
     },
     async () => state.reachable,
     {
@@ -26,11 +29,12 @@ function client(others?: Others) {
       video: () => {},
       sound: (stream) => sounds.push(stream),
       noSound: () => sounds.push("no sound"),
+      disconnected: () => ends.push(links.at(-1)?.closed),
     },
     () => state.visible,
     others,
   );
-  return { value, links, shown, sounds, state };
+  return { value, links, shown, sounds, tracks, ends, state };
 }
 
 test("a refused socket while the phone answers shows the login", async () => {
@@ -219,4 +223,32 @@ test("no sound is shown for the connection it is about, and not after it", () =>
   links[0]!.events.closed(true);
   links[0]!.events.noSound();
   expect(sounds.at(-1)).toBeNull();
+});
+
+test("the end of a connection is told, whoever ends it", async () => {
+  const { value, links, ends } = client();
+  value.start();
+  ends.length = 0;
+  links[0]!.events.channelOpen();
+  links[0]!.events.closed(true);
+  expect(ends).toEqual([true]);
+  await vi.advanceTimersByTimeAsync(1000);
+  links[1]!.events.channelOpen();
+  links[1]!.events.error("The connection failed.");
+  expect(ends).toEqual([true, true]);
+  value.start();
+  links[2]!.events.channelOpen();
+  value.stop();
+  expect(ends.length).toBe(4);
+});
+
+test("the microphone goes to the connection there is", async () => {
+  const { value, tracks } = client();
+  await expect(value.microphone("track" as never)).rejects.toThrow();
+  await value.microphone(null);
+  expect(tracks).toEqual([]);
+  value.start();
+  await value.microphone("track" as never);
+  await value.microphone(null);
+  expect(tracks).toEqual(["track", null]);
 });

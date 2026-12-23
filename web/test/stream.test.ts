@@ -39,7 +39,11 @@ class FakeChannel {
 
 class FakePeer {
   calls: unknown[] = [];
-  transceivers: Record<string, { currentDirection: string | null; setCodecPreferences(codecs: unknown): void }> = {};
+  transceivers: Record<string, {
+    currentDirection: string | null;
+    sender: { replaceTrack(track: unknown): Promise<void> };
+    setCodecPreferences(codecs: unknown): void;
+  }> = {};
   channel = new FakeChannel();
   connectionState = "new";
   closed = false;
@@ -50,6 +54,7 @@ class FakePeer {
     this.calls.push(["transceiver", kind, init]);
     return this.transceivers[kind] = {
       currentDirection: null as string | null,
+      sender: { replaceTrack: async (track: unknown) => void this.calls.push(["replace", kind, track]) },
       setCodecPreferences: (codecs: unknown) => this.calls.push(["codecs", codecs]),
     };
   }
@@ -106,7 +111,7 @@ test("the browser offers, then candidates follow and the answer is applied", asy
   expect(peer.calls).toEqual([
     ["transceiver", "video", { direction: "recvonly" }],
     ["codecs", [H264, VP8]],
-    ["transceiver", "audio", { direction: "recvonly" }],
+    ["transceiver", "audio", { direction: "sendrecv" }],
     ["channel", "control", { ordered: true }],
     ["local", { type: "offer", sdp: "the offer" }],
   ]);
@@ -279,7 +284,7 @@ test("Opus is asked for in stereo, once, and nothing else changes", () => {
 });
 
 test("an answer without sound is reported, one with it is not", async () => {
-  for (const [direction, expected] of [["recvonly", ["opened"]], ["inactive", ["opened", "noSound"]], [null, ["opened", "noSound"]]] as const) {
+  for (const [direction, expected] of [["sendrecv", ["opened"]], ["recvonly", ["opened"]], ["inactive", ["opened", "noSound"]], [null, ["opened", "noSound"]]] as const) {
     const { socket, peer, log } = open();
     socket.open();
     await vi.advanceTimersByTimeAsync(0);
@@ -289,6 +294,28 @@ test("an answer without sound is reported, one with it is not", async () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(log).toEqual(expected);
   }
+});
+
+test("the microphone goes on the sound's transceiver, once the phone has agreed to take it", async () => {
+  const { socket, peer, link } = open();
+  await expect(link.microphone("track" as never)).rejects.toThrow();
+  socket.open();
+  await vi.advanceTimersByTimeAsync(0);
+  const calls = () => peer.calls.filter((call) => (call as unknown[])[0] === "replace");
+  for (const direction of [null, "recvonly", "inactive"]) {
+    peer.transceivers.audio!.currentDirection = direction;
+    await expect(link.microphone("track" as never)).rejects.toThrow();
+  }
+  expect(calls()).toEqual([]);
+  peer.transceivers.audio!.currentDirection = "sendrecv";
+  await link.microphone("track" as never);
+  await link.microphone(null);
+  expect(calls()).toEqual([["replace", "audio", "track"], ["replace", "audio", null]]);
+  link.close();
+  await expect(link.microphone("track" as never)).rejects.toThrow();
+  // To take it away is always possible.
+  await link.microphone(null);
+  expect(calls().length).toBe(2);
 });
 
 test("a connection closed while the answer is applied reports nothing", async () => {

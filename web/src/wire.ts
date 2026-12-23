@@ -19,6 +19,11 @@ export const GUEST_CLIPBOARD_END = 36;
 /** From the phone: how it gets on with encoding the picture, see latency.ts. */
 export const PHONE_STATS = 38;
 
+/** From the phone: one byte, whether a program in Linux listens for a microphone (1) or not (0). */
+export const MIC_WANTED = 39;
+/** To the phone: one byte, whether this computer's microphone is on (1) or not (0). */
+export const MIC_STATE = 40;
+
 /** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
 export const CLIPBOARD_LIMIT = 1024 * 1024;
 export const CLIPBOARD_PART_SIZE = 48 * 1024;

@@ -14,6 +14,8 @@ export interface View {
   video(stream: MediaStream | null): void;
   sound(stream: MediaStream | null): void;
   noSound(): void;
+  /** After every connection, also after one that never came up. */
+  disconnected(): void;
 }
 
 /** The other windows of this browser, which share its session: a BroadcastChannel. */
@@ -76,6 +78,12 @@ export class Client {
     this.link?.rebuffer();
   }
 
+  /** See [Link.microphone]. */
+  async microphone(track: MediaStreamTrack | null) {
+    if (this.link) await this.link.microphone(track);
+    else if (track) throw new Error("not connected");
+  }
+
   visibilityChanged() {
     this.retry.visibilityChanged();
   }
@@ -90,6 +98,7 @@ export class Client {
   private nothingToPlay() {
     this.view.video(null);
     this.view.sound(null);
+    this.view.disconnected();
   }
 
   private drop() {

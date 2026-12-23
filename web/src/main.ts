@@ -4,6 +4,7 @@ import { Input } from "./input";
 import { linuxCode } from "./keys";
 import { PhoneReport } from "./latency";
 import { login, loginMessage, logout } from "./login";
+import { Microphone } from "./mic";
 import { canBuffer } from "./playout";
 import { withTimeout } from "./request";
 import { bindScreen } from "./screen";
@@ -36,6 +37,8 @@ const lockButton = element<HTMLButtonElement>("lock");
 const keyboardButton = element<HTMLButtonElement>("keyboard");
 const muteButton = element<HTMLButtonElement>("mute");
 const smoothButton = element<HTMLButtonElement>("smooth");
+const microphoneButton = element<HTMLButtonElement>("microphone");
+const microphoneHint = element("microphone-hint");
 const soundHint = element("sound-hint");
 const soundProblem = element("sound-problem");
 const statsText = element("stats");
@@ -82,6 +85,20 @@ function show(view: "login" | "status" | "desktop", text = "") {
 const sound = new Sound(element<HTMLAudioElement>("sound"), (state) => {
   soundHint.hidden = state !== "blocked";
   soundProblem.hidden = state !== "unsupported";
+});
+
+const microphone = new Microphone({
+  // Missing in a browser that does not take this page for secure.
+  capture: navigator.mediaDevices?.getUserMedia
+    ? (constraints) => navigator.mediaDevices.getUserMedia(constraints)
+    : null,
+  attach: (track) => client.microphone(track),
+  send: (frame) => client.send(frame),
+  show: (state, hint) => {
+    microphoneButton.setAttribute("aria-pressed", String(state === "on"));
+    microphoneHint.hidden = !hint;
+  },
+  problem: (text) => toolbar.notice(text),
 });
 
 /** Whether the browser may hold the picture back, for a bad network. Kept until this tab is closed. */
@@ -145,12 +162,13 @@ const client = new Client(
       video.focus();
       sentSize = "";
       sendSize();
+      microphone.connected();
       clipboard.connected();
       phoneReport.forget();
       tellDenied();
     },
     message: (data) => {
-      if (!phoneReport.receive(data)) clipboard.receive(data);
+      if (!phoneReport.receive(data) && !microphone.receive(data)) clipboard.receive(data);
     },
     failed: (text) => {
       show("status", text);
@@ -164,6 +182,7 @@ const client = new Client(
     },
     sound: (stream) => sound.play(stream),
     noSound: () => sound.unsupported(),
+    disconnected: () => microphone.disconnected(),
   },
   () => document.visibilityState === "visible",
   typeof BroadcastChannel === "undefined" ? undefined : (new BroadcastChannel("vmdroid") as unknown as Others),
@@ -216,6 +235,11 @@ const toolbar = bindToolbar(toolbarRoot, {
   },
   mute() {
     muteButton.setAttribute("aria-pressed", String(sound.toggleMute()));
+    focusDesktop();
+  },
+  microphone() {
+    // Has to happen right in the click.
+    microphone.toggle();
     focusDesktop();
   },
   smooth() {
@@ -285,6 +309,7 @@ window.addEventListener("focus", () => void clipboard.sync());
 document.addEventListener("visibilitychange", () => {
   desktop.release();
   client.visibilityChanged();
+  microphone.visibilityChanged(document.visibilityState === "visible");
 });
 window.addEventListener("pagehide", desktop.release);
 

@@ -70,6 +70,8 @@ export interface Link {
   stats(): Promise<RTCStatsReport | null>;
   /** To be called when what [Environment.smooth] says has changed. */
   rebuffer(): void;
+  /** Sends this track to the phone, or none with null. Rejects if the phone does not take one. */
+  microphone(track: MediaStreamTrack | null): Promise<void>;
   close(): void;
 }
 
@@ -87,6 +89,8 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
   let channel: RTCDataChannel | null = null;
   /** The picture's. */
   let receiver: RTCRtpReceiver | undefined;
+  /** Linux's sound in one direction, this computer's microphone in the other. */
+  let audio: RTCRtpTransceiver | null = null;
   let opened = false;
   let done = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -151,7 +155,6 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
         events.sound(stream);
       }
     };
-    let audio: RTCRtpTransceiver | null = null;
     socket.onmessage = ({ data }) => {
       const signal = typeof data === "string" ? parseSignal(data) : null;
       if (done || !signal) return;
@@ -159,7 +162,7 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
       if (signal.type === "answer") {
         connection.setRemoteDescription({ type: "answer", sdp: signal.sdp }).then(
           () => {
-            if (!done && audio?.currentDirection !== "recvonly") events.noSound();
+            if (!done && !["sendrecv", "recvonly"].includes(audio?.currentDirection ?? "")) events.noSound();
           },
           () => fail("The phone's answer could not be used."),
         );
@@ -175,7 +178,9 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
     const video = connection.addTransceiver("video", { direction: "recvonly" });
     const codecs = preferH264(environment.videoCodecs());
     if (codecs) video.setCodecPreferences?.(codecs);
-    audio = connection.addTransceiver("audio", { direction: "recvonly" });
+    // Both ways from the start, with nothing to send yet: a second offer would replace the whole connection on
+    // the phone, but a track can be put here at any time without one.
+    audio = connection.addTransceiver("audio", { direction: "sendrecv" });
     channel = connection.createDataChannel("control", { ordered: true });
     channel.binaryType = "arraybuffer";
     channel.onopen = () => {
@@ -219,6 +224,13 @@ export function openLink(environment: Environment, events: LinkEvents): Link {
     },
     stats: async () => (done || !peer ? null : peer.getStats().catch(() => null)),
     rebuffer,
+    async microphone(track) {
+      if (done || audio?.currentDirection !== "sendrecv") {
+        if (track) throw new Error("the phone takes no microphone");
+        return;
+      }
+      await audio.sender.replaceTrack(track);
+    },
     close,
   };
 }
