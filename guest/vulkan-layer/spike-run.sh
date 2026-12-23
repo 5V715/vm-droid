@@ -52,9 +52,25 @@ run() {
     usage "$before" "$after"
 }
 echo "spike: capacities: $(cat /sys/devices/system/cpu/cpu*/cpu_capacity 2>/dev/null | tr '\n' ' ')"
-run "not pinned, without frame pacing" vblank_mode=0
-run "slow cores 0-3" -cpus 0-3 vblank_mode=0
-run "medium cores 4-6" -cpus 4-6 vblank_mode=0
-run "medium and fast cores 4-7" -cpus 4-7 vblank_mode=0
-run "not pinned again" vblank_mode=0
-run "not pinned, with frame pacing"
+# Keeps every virtual CPU awake with work of the lowest class, which any real work pushes aside at once.
+# If Android is slow to wake a sleeping virtual CPU, the gears get faster while these run.
+spinners=""
+awake() {
+    for c in $1; do
+        taskset -c "$c" chrt -i 0 sh -c 'while :; do :; done' &
+        spinners="$spinners $!"
+    done
+}
+asleep() { [ -z "$spinners" ] || kill $spinners 2>/dev/null; wait $spinners 2>/dev/null; spinners=""; }
+trap 'asleep; restore' EXIT
+
+run "all CPUs may sleep (as it is), without frame pacing" vblank_mode=0
+awake "0 1 2 3 4 5 6 7"
+run "all 8 CPUs kept awake, without frame pacing" vblank_mode=0
+run "all 8 CPUs kept awake, with frame pacing"
+asleep
+awake "4 5 6 7"
+run "only the 4 faster CPUs kept awake, without frame pacing" vblank_mode=0
+asleep
+run "all CPUs may sleep again, without frame pacing" vblank_mode=0
+run "all CPUs may sleep again, with frame pacing"
