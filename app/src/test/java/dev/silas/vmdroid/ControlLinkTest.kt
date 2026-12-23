@@ -98,6 +98,42 @@ class ControlLinkTest {
         assertTrue(log.toString(), "Linux's greeting was refused: it is malformed" in log)
     }
 
+    /** Turning such a value back into text calls itself for every bracket, as reading it does. */
+    @Test
+    fun aRendererThatIsNoTextIsUnknown() {
+        val nested = "[".repeat(400) + "]".repeat(400)
+        for (renderer in listOf(nested, """{"name": "Mali"}""", "[]", "7", "true", "null")) {
+            val info = GuestInfo.parse("""{"renderer": $renderer, "accelerated": true, "version": 28}""".encodeToByteArray())
+            assertEquals(renderer, GuestInfo("unknown", accelerated = true, version = 28), info)
+        }
+    }
+
+    /** As deep as a greeting can be. Whether the parser takes that is up to it, but nothing else may fail. */
+    @Test
+    fun theDeepestRendererIsRefusedOrUnknown() {
+        val nested = "[".repeat(2_000) + "]".repeat(2_000)
+        val hello = """{"renderer": $nested, "version": 28}""".encodeToByteArray()
+        assertTrue("${hello.size}", hello.size <= GuestInfo.MAX_HELLO)
+        try {
+            assertEquals("unknown", GuestInfo.parse(hello).renderer)
+        } catch (e: IOException) {
+            assertEquals("it is malformed", e.message)
+        }
+    }
+
+    @Test
+    fun aFieldOfTheWrongTypeCountsAsMissing() {
+        fun parse(fields: String) = GuestInfo.parse("{$fields}".encodeToByteArray())
+        val nothing = GuestInfo("unknown", accelerated = false, version = 0, image = null)
+        assertEquals(nothing, parse(""))
+        assertEquals(nothing, parse(""""image": "28""""))
+        assertEquals(nothing, parse(""""version": "28""""))
+        assertEquals(nothing, parse(""""version": [28]"""))
+        assertEquals(nothing, parse(""""version": 28.9"""))
+        assertEquals(nothing, parse(""""accelerated": "true""""))
+        assertEquals(nothing, parse(""""accelerated": 1"""))
+    }
+
     /** The parser's messages quote what they could not read. */
     @Test
     fun aMalformedGreetingIsNotQuotedAndLoggedOnce() {

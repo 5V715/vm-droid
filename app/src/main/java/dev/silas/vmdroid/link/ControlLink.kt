@@ -29,20 +29,24 @@ data class GuestInfo(
         const val MAX_HELLO = 4 * 1024
         private const val MAX_RENDERER = 100
 
-        /** The content of a HELLO. The guest is not trusted. Throws an [IOException] that quotes nothing of it. */
-        fun parse(hello: ByteArray): GuestInfo {
-            val info = try {
-                JSONObject(hello.decodeToString())
-            } catch (_: JSONException) {
-                throw IOException("it is malformed")
-            } catch (_: StackOverflowError) {
-                // Android's parser calls itself for every bracket.
-                throw IOException("it is malformed")
-            }
-            return GuestInfo(
-                plainLine(info.optString("renderer", "unknown"), MAX_RENDERER), info.optBoolean("accelerated"),
-                info.optInt("version"), imageVersion(info.opt("image")),
+        /**
+         * The content of a HELLO. The guest is not trusted: a field of the wrong type counts as missing. Throws an
+         * [IOException] that quotes nothing of it.
+         */
+        fun parse(hello: ByteArray): GuestInfo = try {
+            val info = JSONObject(hello.decodeToString())
+            // Not optString and the like: they convert, and turning nested arrays into text calls itself for each.
+            GuestInfo(
+                renderer = plainLine(info.opt("renderer") as? String ?: "unknown", MAX_RENDERER),
+                accelerated = info.opt("accelerated") as? Boolean ?: false,
+                version = info.opt("version") as? Int ?: 0,
+                image = imageVersion(info.opt("image")),
             )
+        } catch (_: JSONException) {
+            throw IOException("it is malformed")
+        } catch (_: StackOverflowError) {
+            // Android's parser calls itself for every bracket.
+            throw IOException("it is malformed")
         }
 
         /** Takes the HELLO's `image` as the JSON parser gave it. */
