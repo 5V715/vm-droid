@@ -60,7 +60,9 @@ browser on the same Wi-Fi.
 - [ ] The logo (a phone inside a screen) shows on the launcher icon without cut corners, follows the wallpaper colours with themed icons on, is legible as the notification icon in the status bar, and is the browser tab's icon.
 - [ ] Creating or opening the disk key shows the fingerprint prompt ("Unlock Linux").
 - [ ] Cancelling the prompt keeps the VM off.
-- [ ] After enrolling a new fingerprint, starting leads to the recovery screen.
+- [ ] After enrolling a new fingerprint, starting leads to the recovery screen. On a phone whose face unlock counts as strong, the
+      prompt offers the face too, and enrolling a new face has the same effect.
+- [ ] After Shut down and a new start, the browser shows nothing of the last run's picture before the new desktop appears.
 - [ ] A double tap on Start shows one prompt and the app stays responsive.
 - [ ] The guest gets the disk key over vsock (port 7003, only from the phone itself): the first start installs, the next one unlocks. CI uses a serial port in place of vsock.
 - [ ] The VM starts with a read-only system disk and a second read-write disk, and Linux sees them as /dev/vda and /dev/vdb in that order (`lsblk -o NAME,RO,SIZE`).

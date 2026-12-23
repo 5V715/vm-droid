@@ -173,8 +173,7 @@ Text only, up to 1 MiB.
   Whoever is on a local network with the phone gets the login page, and still needs the code. So may a
   program in Linux that uses the phone's Wi-Fi address; this is not checked yet.
 - **VPN on the phone:** you cannot log in over it. Whether the stream works over Wi-Fi while a VPN is on is
-  not tried. The
-  [phone checklist](docs/phone-checklist.md) has the check.
+  not tried. The [phone checklist](docs/phone-checklist.md) has the check.
 - The phone also announces the server with mDNS as the service `vm-droid` (`_https._tcp`). That does
   not give it a host name: type the IP address that the app shows.
 
