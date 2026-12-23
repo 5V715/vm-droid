@@ -2,8 +2,10 @@ package dev.silas.vmdroid
 
 import dev.silas.vmdroid.stream.LocalCandidates
 import dev.silas.vmdroid.web.Addresses
+import dev.silas.vmdroid.web.LocalNetwork
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
@@ -33,6 +35,39 @@ class LocalCandidatesTest {
             assertFalse(other, candidates.allows(udp(other)))
             assertFalse(other, candidates.allows(tcp(other)))
         }
+    }
+
+    /** A candidate comes once: one that is dropped because the system did not answer just then is lost for good. */
+    @Test
+    fun interfacesThatCannotBeReadJustNowAreRememberedFromTheLastTime() {
+        var now: List<Addresses.Interface>? = null
+        val network = LocalNetwork { now }
+        val candidates = LocalCandidates(network::isLocal)
+        network.refresh()
+        assertFalse("never read yet", candidates.allows(udp("192.168.1.5")))
+        now = phone
+        network.refresh()
+        now = null
+        network.refresh()
+        for (local in listOf("192.168.1.5", "2001:db8::7")) assertTrue(local, candidates.allows(udp(local)))
+        assertFalse(candidates.allows(udp("100.64.0.9")))
+        assertNull("the log may name it too", network.hiding("192.168.1.5"))
+        assertEquals("rmnet_data0", network.hiding("100.64.0.9"))
+    }
+
+    /** What the server answers on and what the stream offers never differ. */
+    @Test
+    fun theServersListDecidesUntilItIsReadAgain() {
+        var now = phone
+        val network = LocalNetwork { now }
+        network.refresh()
+        now = listOf(network("wlan0", "192.168.7.9"))
+        val candidates = LocalCandidates(network::isLocal)
+        assertTrue(candidates.allows(udp("192.168.1.5")))
+        assertFalse(candidates.allows(udp("192.168.7.9")))
+        network.refresh()
+        assertFalse(candidates.allows(udp("192.168.1.5")))
+        assertTrue(candidates.allows(udp("192.168.7.9")))
     }
 
     /** A name says nothing about the interface. */

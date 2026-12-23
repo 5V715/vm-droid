@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.link.Backlog
+import dev.silas.vmdroid.web.LocalNetwork
 import dev.silas.vmdroid.web.Signalling
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,8 @@ class Peer(
     private val mic: AudioTrackSink,
     private val stopDisplay: () -> Unit,
     private val bridge: ControlBridge,
+    /** The one by which the web server answers, so that both go by the same addresses. */
+    private val network: LocalNetwork,
     private val log: (String) -> Unit,
 ) : Signalling {
     private val context = context.applicationContext
@@ -119,7 +122,9 @@ class Peer(
         try {
             val engine = engine ?: StreamEngine(context, sound, log).also { engine = it }
             if (!engine.encoders.available) return fail("This phone offers no hardware H.264 encoder.")
-            connection = Connection(engine, framebuffer, mic, stopDisplay, sound, bridge, handler, send, log, { mutableStats.value = it }, ::ended)
+            connection = Connection(
+                engine, framebuffer, mic, stopDisplay, sound, bridge, network, handler, send, log, { mutableStats.value = it }, ::ended,
+            )
         } catch (e: RuntimeException) {
             return notStarted(e)
         } catch (e: LinkageError) {

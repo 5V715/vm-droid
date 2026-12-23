@@ -16,6 +16,12 @@ class LocalNetwork(private val read: () -> List<Addresses.Interface>? = Addresse
 
     /** Whether the server answers a connection that came in on [address], one of this phone. */
     fun serves(address: InetAddress): Boolean = Addresses.isLocal(address, interfaces)
+
+    /** Whether the browser may get [address], one of this phone as text without brackets. */
+    fun isLocal(address: String): Boolean = Addresses.isLocal(address, interfaces)
+
+    /** See [Addresses.hiding]. */
+    fun hiding(address: String): String? = Addresses.hiding(address, interfaces)
 }
 
 /**

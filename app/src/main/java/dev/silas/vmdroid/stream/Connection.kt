@@ -4,7 +4,7 @@ import android.os.Handler
 import android.os.SystemClock
 import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.link.Backlog
-import dev.silas.vmdroid.web.Addresses
+import dev.silas.vmdroid.web.LocalNetwork
 import kotlinx.coroutines.flow.StateFlow
 import org.webrtc.AudioTrackSink
 import org.webrtc.DataChannel
@@ -39,6 +39,7 @@ internal class Connection(
     private val stopDisplay: () -> Unit,
     audio: GuestAudio,
     private val bridge: ControlBridge,
+    network: LocalNetwork,
     private val handler: Handler,
     private val send: (String) -> Unit,
     private val log: (String) -> Unit,
@@ -62,8 +63,10 @@ internal class Connection(
         error("libwebrtc made no connection")
     }
 
-    private val route = RouteReport(SystemClock::elapsedRealtime) { Addresses.hiding(it, Addresses.current().orEmpty()) }
-    private val local = LocalCandidates { Addresses.isLocal(it, Addresses.current().orEmpty()) }
+    private val route = RouteReport(SystemClock::elapsedRealtime, network::hiding)
+
+    // Not read anew for each candidate: that can fail, and then the candidate would be lost.
+    private val local = LocalCandidates(network::isLocal)
     private var closed = false
     private var channel: DataChannel? = null
     private var channelOpen = false

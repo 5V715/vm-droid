@@ -80,15 +80,16 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     /** Kept for [start], because the VM's start empties the log after this was made. */
     private var peerProblem: String? = null
 
+    private val network = LocalNetwork()
+
     /** Null if it cannot even be made. The VM and the web server run without it. */
     private val peer: Peer? = try {
-        Peer(context, vm.framebuffer, mic, { turn.act(Unit) { vm.setDisplay(null) } }, TurnBridge(turn, control), vm::log)
+        Peer(context, vm.framebuffer, mic, { turn.act(Unit) { vm.setDisplay(null) } }, TurnBridge(turn, control), network, vm::log)
     } catch (e: RuntimeException) {
         noPeer(e)
     } catch (e: LinkageError) {
         noPeer(e)
     }
-    private val network = LocalNetwork()
     private val announcer = Announcer(context, vm::log)
 
     private val play: (ByteArray) -> Unit = { peer?.play(it) }
