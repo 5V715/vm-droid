@@ -26,6 +26,15 @@ class RouteReportTest {
     }
 
     @Test
+    fun anAddressThatIsKeptBackIsNamedByItsInterfaceOnly() {
+        assertEquals("Stream address kept back: rmnet_data0", report.keptBack(udp("100.64.0.9")))
+        // One that the log could name, but does not have to.
+        assertEquals("Stream address kept back: not only on the local network", report.keptBack(udp("192.168.1.5")))
+        assertNull(report.keptBack("candidate:1"))
+        assertEquals(14, (1..30).mapNotNull { report.keptBack(udp("100.64.0.$it")) }.size)
+    }
+
+    @Test
     fun whatIsNoCandidateIsNotLogged() {
         for (text in listOf("", "candidate:1", "candidate:1 1 udp 5 10.0.0.1", "a b c d e f g h")) assertNull(report.offered(text))
     }

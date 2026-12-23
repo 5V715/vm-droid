@@ -149,8 +149,15 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
 
 ### Web endpoint and login
 
-- A foreground service runs an HTTPS server on port 8443 while the VM runs, on the Wi-Fi, hotspot and
-  USB-tethering interfaces. It holds a Wi-Fi lock and a partial wake lock.
+- A foreground service runs an HTTPS server on port 8443 while the VM runs. It holds a Wi-Fi lock and a
+  partial wake lock.
+- **Where it answers:** only on addresses of local networks: Wi-Fi, hotspot, Wi-Fi Direct, Ethernet, USB
+  tethering and Bluetooth, told by the interface's name. The socket is bound to the wildcard address, and a
+  connection whose address on the phone belongs to any other interface (mobile data, a VPN, the VM's own
+  network, an unknown name) is closed before TLS. The same rule decides which addresses the app shows and
+  which ICE candidates the browser gets. If there is no local network, the app says so and lists nothing.
+  The rule looks at the address that was called, not at where the call came from: whether Linux in the VM can
+  call the phone's Wi-Fi address, and so reach the login page, is to be checked on the phone.
 - **Certificate:** self-signed, made at first start (ECDSA P-256, ten years, no address names, so a
   changed address needs no new certificate). The browser warns once per computer and address. The app shows the certificate's SHA-256
   fingerprint so it can be compared. A publicly trusted certificate comes with the relay milestone.
@@ -243,8 +250,9 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   does cannot be shown from the bytecode.
 - **ICE:** host candidates only in milestone 1 (same network). No STUN or TURN servers are contacted.
   libwebrtc's network monitor is off: it knows only the networks that the phone itself uses, and makes
-  libwebrtc ignore every other interface, such as USB tethering. The app's log names the interfaces and
-  the addresses offered.
+  libwebrtc ignore every other interface, such as USB tethering. The browser gets only the candidates of
+  local networks (see "Where it answers"), also none with a name in place of an address. The app's log names
+  the interfaces and the addresses offered.
 - **Reconnect:** the page reconnects by itself while its session is valid. The VM and its programs
   are unaffected by disconnects. With no browser connected the app sends STOP, so the guest stops
   copying frames.

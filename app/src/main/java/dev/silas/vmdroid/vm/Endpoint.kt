@@ -15,6 +15,7 @@ import dev.silas.vmdroid.stream.StreamStats
 import dev.silas.vmdroid.web.Addresses
 import dev.silas.vmdroid.web.Announcer
 import dev.silas.vmdroid.web.Certificate
+import dev.silas.vmdroid.web.LocalNetwork
 import dev.silas.vmdroid.web.WebPassword
 import dev.silas.vmdroid.web.WebServer
 import dev.silas.vmdroid.web.login.Codes
@@ -73,6 +74,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     } catch (e: LinkageError) {
         noPeer(e)
     }
+    private val network = LocalNetwork()
     private val announcer = Announcer(context, vm::log)
 
     private val play: (ByteArray) -> Unit = { peer?.play(it) }
@@ -98,8 +100,10 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     fun start() {
         peerProblem?.let(vm::log)
         vm.onSound = play
+        // Before the server runs, which answers only on what this finds.
+        readAddresses()
         worker.execute(::startServer)
-        // Every kind of network, a VPN too: the server listens on all of them.
+        // Every kind of network, because the log names them all.
         guarded("Watching the networks") {
             connectivity.registerNetworkCallback(NetworkRequest.Builder().clearCapabilities().build(), networks)
         }
@@ -123,7 +127,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
     private fun startServer() {
         try {
             val certificate = certificate()
-            val server = WebServer(certificate, codes, sessions, ::asset, peer ?: NoStream(), vm::log)
+            val server = WebServer(certificate, codes, sessions, ::asset, peer ?: NoStream(), network::serves, vm::log)
             server.start(PORT)
             this.server = server
             mutableView.update { it.copy(fingerprint = certificate.fingerprint) }
@@ -164,7 +168,7 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
 
     private fun readAddresses() {
         // If not, the next change or tick asks again.
-        val interfaces = Addresses.current() ?: return
+        val interfaces = network.refresh() ?: return
         val line = Addresses.describe(interfaces)
         if (interfacesLogged.getAndSet(line) != line) vm.log(line)
         mutableView.update { it.copy(addresses = Addresses.labelled(interfaces)) }

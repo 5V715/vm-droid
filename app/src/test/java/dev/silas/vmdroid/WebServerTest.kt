@@ -95,7 +95,7 @@ class WebServerTest {
         ".hidden" to byteArrayOf(3),
     )
     private val certificate by lazy { Certificate.loadOrCreate(File(folder.root, "web.p12"), "pw".toCharArray()) }
-    private val server by lazy { WebServer(certificate, codes, sessions, files::get, signalling, log::put) }
+    private val server by lazy { WebServer(certificate, codes, sessions, files::get, signalling, { true }, log::put) }
 
     private val code get() = codes.current.value.code
 
@@ -304,7 +304,7 @@ class WebServerTest {
 
             override fun onClose() = error("secret close")
         }
-        val server = WebServer(certificate, codes, sessions, files::get, throwing, log::put)
+        val server = WebServer(certificate, codes, sessions, files::get, throwing, { true }, log::put)
         testApplication {
             application { server.install(this) }
             val client = createClient { install(WebSockets) }
@@ -366,9 +366,9 @@ class WebServerTest {
         }
     }
 
-    private fun limited(readTimeout: Duration = 30.seconds, maxConnections: Int = 64) = WebServer(
-        certificate, codes, sessions, files::get, signalling, log::put, readTimeout, maxConnections,
-    )
+    private fun limited(
+        readTimeout: Duration = 30.seconds, maxConnections: Int = 64, serves: (InetAddress) -> Boolean = { true },
+    ) = WebServer(certificate, codes, sessions, files::get, signalling, serves, log::put, readTimeout, maxConnections)
 
     private fun connect(
         port: Int,
@@ -680,6 +680,35 @@ class WebServerTest {
             waitFor { server.connections == 2 }
             connect(port).close()
             open.drop(1).forEach { it.close() }
+        }
+    }
+
+    /** Any address of 127.0.0.0/8 reaches this machine, so two of them stand for two interfaces. */
+    @Test
+    fun aConnectionToAnAddressThatIsNotLocalIsClosedBeforeTls() {
+        val asked = LinkedBlockingQueue<String>()
+        val server = limited(maxConnections = 1, serves = { asked.put(it.hostAddress!!); it.hostAddress == "127.0.0.1" })
+        started(server) { port ->
+            repeat(3) {
+                Socket("127.0.0.2", port).use { socket ->
+                    socket.soTimeout = 10_000
+                    // Nothing was sent: the server does not wait for the greeting.
+                    readToEnd(socket.getInputStream())
+                }
+                assertEquals("127.0.0.2", asked.poll(5, TimeUnit.SECONDS))
+            }
+            connect(port).use { allowed ->
+                assertEquals("127.0.0.1", asked.poll(5, TimeUnit.SECONDS))
+                // They take no place from those that are allowed, not even while one of these is open.
+                Socket("127.0.0.2", port).use { socket ->
+                    socket.soTimeout = 10_000
+                    readToEnd(socket.getInputStream())
+                }
+                assertEquals(1, server.connections)
+                allowed.outputStream.write(get("/").toByteArray())
+                assertTrue(allowed.inputStream.head().startsWith("HTTP/1.1 200"))
+            }
+            assertTrue("the log names no address", log.none { "127." in it })
         }
     }
 

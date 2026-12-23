@@ -54,7 +54,7 @@ private fun Section(title: String, content: @Composable () -> Unit) = Column(ver
 
 @Composable
 private fun Addresses(addresses: List<Addresses.Labelled>) = Section("Open in a browser on the same network") {
-    if (addresses.isEmpty()) Text("There is no network. Connect the phone to Wi-Fi, or turn on its hotspot.")
+    if (addresses.isEmpty()) Text("There is no local network to log in from. Connect the phone to Wi-Fi, or turn on its hotspot.")
     addresses.forEach { (host, kind) ->
         // A long address goes below its label.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

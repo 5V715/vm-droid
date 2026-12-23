@@ -7,20 +7,27 @@ package dev.silas.vmdroid.stream
  */
 internal class RouteReport(private val now: () -> Long, private val hiding: (String) -> String?) {
     private val started = now()
-    private var offered = 0
+    private var addresses = 0
     private var hadRoute = false
     private var wasConnected = false
     private var reported = false
 
-    /** [candidate] is an address of this phone, as `candidate:… 1 udp … 192.168.1.5 46154 typ host …`. */
+    /** [candidate] is an address of this phone, see [LocalCandidates]. */
     fun offered(candidate: String): String? {
-        val parts = candidate.split(' ')
-        if (parts.size < 8 || !parts[0].startsWith("candidate:") || parts[6] != "typ") return null
-        if (++offered > MAX_ADDRESSES) return null
+        val parts = counted(candidate) ?: return null
         hiding(parts[4])?.let { return "Stream address offered: $it (address not shown)" }
         val address = if (':' in parts[4]) "[${parts[4]}]" else parts[4]
         return "Stream address offered: $address:${parts[5]} ${parts[2].lowercase()}"
     }
+
+    /** The browser does not get [candidate]. */
+    fun keptBack(candidate: String): String? {
+        val parts = counted(candidate) ?: return null
+        return "Stream address kept back: ${hiding(parts[4]) ?: "not only on the local network"}"
+    }
+
+    /** Null if it is none, or one too many for the log. */
+    private fun counted(candidate: String) = LocalCandidates.parts(candidate)?.takeIf { ++addresses <= MAX_ADDRESSES }
 
     /** ICE found a pair of addresses that works. The connection over it may still fail, in DTLS for one. */
     fun iceConnected() {

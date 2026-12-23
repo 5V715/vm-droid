@@ -100,10 +100,22 @@ browser on the same Wi-Fi.
       click or key on the desktop starts the sound. Try Chrome, Firefox and Safari.
 - [ ] USB tethering, with the phone's Wi-Fi still connected: log in on the address of the USB network. The desktop appears, and the app's
       Log has "Network interfaces: …" and "Stream address offered: …" lines with that address.
+- [ ] The mobile-data address does not answer. With Wi-Fi and mobile data on, find it with `adb shell ip -br addr` (an
+      `rmnet…` or `ccmni…` interface) and run `adb shell "nc -w 5 <that address> 8443 </dev/null; echo ended"`: it ends at
+      once. With the Wi-Fi address it waits for the 5 seconds. The same with a VPN's address (`tun0`), if there is one.
+- [ ] With Wi-Fi, hotspot and USB tethering off and mobile data on, the app says "There is no local network to log in from."
+      and lists no address.
+- [ ] While a browser is connected, the Log's "Stream address offered: …" lines name only local addresses. For mobile data, a
+      VPN and the VM's own network it says "Stream address kept back: <interface>".
+- [ ] In a terminal in Linux: `curl -k -m 5 https://<the phone's Wi-Fi address>:8443/`. If it prints the page, programs in Linux
+      reach the login; the README ("Networks") and the spec ("Where it answers") call this unchecked, so correct them. The same
+      with the address of Linux's gateway (`ip route`), which must fail.
+- [ ] If the app lists an address in brackets (IPv6), log in on it: `https://[…]:8443`. The app binds only the IPv4 wildcard, so
+      if the page does not load, the app must stop listing these addresses or bind IPv6 too.
 - [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access.
 - [ ] With a VPN on the phone (and Wi-Fi on): note whether the page loads and the desktop appears on the Wi-Fi address,
-      which addresses the app lists, and the Log's "Stream address offered: …" lines. The same without Wi-Fi, from a
-      computer on the VPN, if there is one. The README says that this is not tried: update it with the result.
+      which addresses the app lists (none of the VPN), and the Log's "Stream address …" lines. The README says that this is
+      not tried: update it with the result.
 - [ ] A short sound right after a silence, such as a notification, plays without a click or a gap in its first moments.
 - [ ] Clipboard, in Chrome (allow clipboard access when it asks): copy a text on the computer, click the desktop, paste in Linux:
       it is that text. Also copy on the computer and press Ctrl+V (Cmd+V on macOS) straight after switching to the page.

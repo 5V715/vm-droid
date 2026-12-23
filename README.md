@@ -161,11 +161,14 @@ Text only, up to 1 MiB.
   and has no relay. Some public and guest Wi-Fi networks do not let their devices talk to each other.
 - Wi-Fi, the phone's hotspot and USB tethering can be used at the same time. Each has its own address.
   A hotspot can show as Wi-Fi.
-- **The web server listens on every network interface of the phone**, also mobile data and a VPN.
-  The app lists addresses of Wi-Fi, hotspot, Wi-Fi Direct, Ethernet, USB and Bluetooth networks, and
-  others only when there is none of these. Whoever can reach the phone on any network gets the login
-  page, and still needs the code.
-- **VPN on the phone:** not tried. The stream may then fail even over Wi-Fi. The
+- **Only local networks are served:** Wi-Fi, hotspot, Wi-Fi Direct, Ethernet, USB and Bluetooth. The app
+  recognises them by the names of the phone's network interfaces, lists only their addresses, and offers
+  only those for the stream. The port itself is open on every interface, but a connection to the phone's
+  address on mobile data, on a VPN or on the VM's own network is closed before anything is read from it.
+  Whoever is on a local network with the phone gets the login page, and still needs the code. So may a
+  program in Linux that uses the phone's Wi-Fi address; this is not checked yet.
+- **VPN on the phone:** you cannot log in over it. Whether the stream works over Wi-Fi while a VPN is on is
+  not tried. The
   [phone checklist](docs/phone-checklist.md) has the check.
 - The phone also announces the server with mDNS as the service `vm-droid` (`_https._tcp`). That does
   not give it a host name: type the IP address that the app shows.
@@ -261,6 +264,8 @@ Install only APKs that you built or got from this repository's builds.
 - updating the image with your data kept;
 - the shared folder;
 - the phone's hotspot;
+- logging in on an IPv6 address that the app lists;
+- that the phone's mobile data and VPN addresses really do not answer;
 - Wi-Fi and USB tethering at the same time;
 - the picture over USB tethering, after a fix for it;
 - sound, with picture and sound sent as separate streams;

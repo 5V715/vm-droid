@@ -1,8 +1,11 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.web.Addresses
+import dev.silas.vmdroid.web.LocalNetwork
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
 import java.net.NetworkInterface
@@ -70,7 +73,7 @@ class AddressesTest {
 
     @Test
     fun loopbackAddressesAreNeverListed() {
-        assertEquals(emptyList<String>(), Addresses.usable(listOf(network("odd", "127.0.0.2", "::1", "0.0.0.0"))))
+        assertEquals(emptyList<String>(), Addresses.usable(listOf(network("wlan0", "127.0.0.2", "::1", "0.0.0.0"))))
     }
 
     @Test
@@ -103,10 +106,6 @@ class AddressesTest {
         val labelled = Addresses.labelled(interfaces)
         assertEquals(names.map { it.second }, labelled.map { it.kind.label })
         assertEquals(Addresses.usable(interfaces), labelled.map { it.host })
-        assertEquals(
-            listOf("10.1.2.3" to "Other", "100.64.0.9" to "Other"),
-            Addresses.labelled(listOf(network("rmnet_data0", "10.1.2.3"), network("tun0", "100.64.0.9"))).map { it.host to it.kind.label },
-        )
     }
 
     @Test
@@ -119,20 +118,63 @@ class AddressesTest {
     }
 
     @Test
-    fun otherAddressesAreBetterThanNone() {
-        val mobile = network("rmnet_data0", "10.1.2.3")
-        val vpn = network("tun0", "100.64.0.9")
-        assertEquals(listOf("10.1.2.3", "100.64.0.9"), Addresses.usable(listOf(mobile, vpn)))
+    fun withoutALocalNetworkNothingIsListed() {
+        val others = listOf(network("rmnet_data0", "10.1.2.3"), network("tun0", "100.64.0.9"), network("odd0", "10.0.0.1"))
+        assertEquals(emptyList<String>(), Addresses.usable(others))
         val wifi = network("wlan0", "fe80::1")
-        assertEquals("Wi-Fi without a usable address does not count", listOf("10.1.2.3"), Addresses.usable(listOf(wifi, mobile)))
+        assertEquals("Wi-Fi without a usable address", emptyList<String>(), Addresses.usable(others + wifi))
     }
 
-    /** The VM's own network is there whenever it runs, and would hide that the phone has no other. */
+    private val phone = listOf(
+        network("lo", "127.0.0.1", "::1", loopback = true),
+        network("wlan0", "192.168.1.5", "2001:db8::7"), network("ap0", "192.168.43.1"), network("ncm0", "10.72.1.1"),
+        network("rmnet_data0", "10.1.2.3", "2001:db8:1::9"), network("tun0", "10.8.0.2"), network("odd0", "10.9.9.1"),
+        network("avf_tap_fixed", "192.168.0.1"), network("crosvm_tap", "192.168.2.1"), network("vmnic0", "192.168.3.1"),
+        network("usb0", "192.168.42.1", up = false),
+    )
+
     @Test
-    fun theVmsOwnNetworkIsNeverListed() {
-        val own = listOf("avf_tap_fixed", "crosvm_tap", "vmnic0", "dummy0").map { network(it, "192.168.0.1") }
-        assertEquals(emptyList<String>(), Addresses.usable(own))
-        assertEquals(listOf("10.1.2.3"), Addresses.usable(own + network("rmnet0", "10.1.2.3")))
+    fun whatIsServedIsWhatIsShown() {
+        fun served(address: String) = Addresses.isLocal(InetAddress.getByName(address), phone)
+        val local = listOf("192.168.1.5", "2001:db8::7", "192.168.43.1", "10.72.1.1")
+        for (address in local) assertTrue(address, served(address))
+        assertEquals(local.toSet(), Addresses.usable(phone).map { it.trim('[', ']') }.toSet())
+        for (mobileOrVpn in listOf("10.1.2.3", "2001:db8:1::9", "10.8.0.2", "10.9.9.1")) assertFalse(mobileOrVpn, served(mobileOrVpn))
+        for (guest in listOf("192.168.0.1", "192.168.2.1", "192.168.3.1")) assertFalse(guest, served(guest))
+        for (none in listOf("127.0.0.1", "::1", "192.168.42.1", "192.168.99.1")) assertFalse(none, served(none))
+    }
+
+    /** Every interface has a link-local address, and two may have the same. */
+    @Test
+    fun anAddressThatAnotherInterfaceHasTooIsNotLocal() {
+        val both = listOf(network("wlan0", "fe80::1", "192.168.1.5"), network("rmnet_data0", "fe80::1"))
+        assertFalse(Addresses.isLocal(InetAddress.getByName("fe80::1"), both))
+        assertTrue(Addresses.isLocal(InetAddress.getByName("192.168.1.5"), both))
+    }
+
+    @Test
+    fun anAddressAsTextIsJudgedTheSame() {
+        for (local in listOf("192.168.1.5", "2001:db8::7", "2001:DB8::7")) assertTrue(local, Addresses.isLocal(local, phone))
+        for (other in listOf("10.1.2.3", "2001:db8:1::9", "10.8.0.2", "192.168.0.1", "a1b2.local", "", "192.168.1.5 ")) {
+            assertFalse(other, Addresses.isLocal(other, phone))
+        }
+    }
+
+    @Test
+    fun theLocalNetworkIsRememberedUntilItIsReadAgain() {
+        var now: List<Addresses.Interface>? = listOf(network("wlan0", "192.168.1.5"))
+        val network = LocalNetwork { now }
+        val wifi = InetAddress.getByName("192.168.1.5")
+        assertFalse("nothing is served before the first look", network.serves(wifi))
+        network.refresh()
+        assertTrue(network.serves(wifi))
+        now = null
+        assertNull(network.refresh())
+        assertTrue("a failed look changes nothing", network.serves(wifi))
+        now = listOf(network("ap0", "192.168.43.1"))
+        network.refresh()
+        assertFalse(network.serves(wifi))
+        assertTrue(network.serves(InetAddress.getByName("192.168.43.1")))
     }
 
     @Test

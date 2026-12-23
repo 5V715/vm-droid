@@ -48,7 +48,7 @@ internal class Connection(
     private val track = engine.factory.createVideoTrack("screen", source)
     private val sound = SoundTrack(engine, audio, vm.mic, ::onThread, log)
     private val peer: PeerConnection = engine.factory.createPeerConnection(
-        // No servers: only addresses of this phone are offered.
+        // No servers: only addresses of this phone are found, and not all of them offered, see LocalCandidates.
         PeerConnection.RTCConfiguration(emptyList()),
         Events(),
     ) ?: run {
@@ -59,6 +59,7 @@ internal class Connection(
     }
 
     private val route = RouteReport(SystemClock::elapsedRealtime) { Addresses.hiding(it, Addresses.current().orEmpty()) }
+    private val local = LocalCandidates { Addresses.isLocal(it, Addresses.current().orEmpty()) }
     private var closed = false
     private var channel: DataChannel? = null
     private var channelOpen = false
@@ -142,7 +143,7 @@ internal class Connection(
     private fun apply(answer: SessionDescription, sender: RtpSender) {
         if (!SignalMessages.sendsH264(answer.description)) return onEnd(this, "This browser cannot show the phone's H.264 video.")
         // First, because applying it starts the search for candidates, which must come later.
-        send(SignalMessages.answer(answer.description))
+        send(SignalMessages.answer(local.filter(answer.description)))
         peer.setLocalDescription(Description(onSet = { applied(sender) }), answer)
     }
 
@@ -352,6 +353,10 @@ internal class Connection(
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState) = onThread { stateChanged(state) }
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = onThread { iceChanged(state) }
         override fun onIceCandidate(candidate: IceCandidate) = onThread {
+            if (!local.allows(candidate.sdp)) {
+                route.keptBack(candidate.sdp)?.let(log)
+                return@onThread
+            }
             route.offered(candidate.sdp)?.let(log)
             send(SignalMessages.candidate(candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex))
         }

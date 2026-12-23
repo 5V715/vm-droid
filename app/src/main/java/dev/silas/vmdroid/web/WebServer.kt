@@ -54,6 +54,7 @@ import kotlinx.coroutines.channels.Channel as Queue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.io.readByteArray
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -65,6 +66,9 @@ import kotlin.time.Duration.Companion.seconds
  * The phone's HTTPS server: the page, the login with a one-time code, and the WebSocket over which
  * the page and the WebRTC peer find each other. Whoever is on the same network can reach it, so
  * everything a request carries is untrusted.
+ *
+ * The socket is open on every interface, also on mobile data, a VPN and the VM's own network. A connection
+ * whose address on this phone [serves] refuses is closed before TLS begins.
  *
  * [assets] returns the page's file of that name, or null. [log] gets messages without secrets: no
  * code, token or request content.
@@ -78,6 +82,7 @@ class WebServer(
     private val sessions: Sessions,
     private val assets: (String) -> ByteArray?,
     private val signalling: Signalling,
+    private val serves: (InetAddress) -> Boolean,
     private val log: (String) -> Unit,
     private val readTimeout: Duration = 30.seconds,
     private val maxConnections: Int = 64,
@@ -113,7 +118,11 @@ class WebServer(
     private var stopped = false
     private var engine: EmbeddedServer<*, *>? = null
 
-    /** Listens on every address, IPv4 and IPv6. Throws if the port cannot be had. */
+    /**
+     * Binds the IPv4 wildcard address, so an address that comes or goes needs no new socket. Whether Android then
+     * also takes connections to the IPv6 addresses that the app lists is not confirmed; the phone checklist has the
+     * check. Which connections are answered is decided in [guard]. Throws if the port cannot be had.
+     */
     @Synchronized
     fun start(port: Int = 8443) {
         check(engine == null) { "Already started" }
@@ -170,6 +179,9 @@ class WebServer(
     /** Sets up what a connection needs before anything of it is read. */
     private fun guard(pipeline: ChannelPipeline) {
         val channel = pipeline.channel()
+        // First of all, so that such a connection reaches no parser and takes no place from the others.
+        val here = (channel.localAddress() as? InetSocketAddress)?.address
+        if (here == null || !serves(here)) return drop(channel)
         val address = channel.remoteAddress() as? InetSocketAddress
         val key = address?.let { it.address.hostAddress!! to it.port }
         channel.closeFuture().addListener {
