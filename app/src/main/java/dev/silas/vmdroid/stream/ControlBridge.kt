@@ -9,8 +9,8 @@ package dev.silas.vmdroid.stream
 interface ControlBridge {
     /**
      * The channel is open. [guestText] gives the browser a text copied in Linux, or with null takes back one that
-     * is still on its way here. [micWanted] tells it whether Linux listens for a microphone. Both are safe from any thread and do nothing once this connection is gone, and
-     * of both only the latest value is sure to arrive.
+     * is still on its way here. [micWanted] tells it whether Linux listens for a microphone. Both are safe from any
+     * thread and do nothing once this connection is gone, and of both only the latest value is sure to arrive.
      */
     fun onOpen(micWanted: (Boolean) -> Unit, guestText: (String?) -> Unit)
 
