@@ -18,7 +18,7 @@ class SessionView(val browser: String, val address: String, val connected: Boole
 
 /**
  * The one session there can be. It ends with a new login, with [end], or after 30 minutes without a
- * connected browser; every way changes [current] and calls [onEnd] once.
+ * connected browser; every way changes [current].
  *
  * [now] is in milliseconds and must not jump, so not the wall clock. Safe to call from any thread.
  */
@@ -30,20 +30,12 @@ class Sessions(private val random: SecureRandom, private val now: () -> Long) {
 
     val current: StateFlow<SessionView?> = state.asStateFlow()
 
-    /** Called without the lock held, on the thread that ended the session. */
-    @Volatile
-    var onEnd: () -> Unit = {}
-
     /** Ends the previous session and returns the new one's token. */
+    @Synchronized
     fun open(browser: String, address: String): String {
         val token = HexFormat.of().formatHex(ByteArray(TOKEN_BYTES).also(random::nextBytes))
-        val replaced = synchronized(this) {
-            val replaced = session != null
-            session = Session(token.toByteArray(), idleSince = now())
-            state.value = SessionView(browser, address, connected = false)
-            replaced
-        }
-        if (replaced) onEnd()
+        session = Session(token.toByteArray(), idleSince = now())
+        state.value = SessionView(browser, address, connected = false)
         return token
     }
 
@@ -73,31 +65,22 @@ class Sessions(private val random: SecureRandom, private val now: () -> Long) {
         }
     }
 
+    @Synchronized
     fun end() {
-        if (synchronized(this) { remove() }) onEnd()
+        session = null
+        state.value = null
     }
 
     /** Call once a second. */
+    @Synchronized
     fun tick() {
-        val expired = synchronized(this) {
-            val session = session
-            val idle = session != null && state.value?.connected == false && now() - session.idleSince >= IDLE_MS
-            idle && remove()
-        }
-        if (expired) onEnd()
+        val session = session ?: return
+        if (state.value?.connected == false && now() - session.idleSince >= IDLE_MS) end()
     }
 
     /** Call with the lock held. The session, if [token] is its token. */
     private fun matching(token: String): Session? =
         session?.takeIf { MessageDigest.isEqual(token.toByteArray(), it.token) }
-
-    /** Call with the lock held. Whether there was a session. */
-    private fun remove(): Boolean {
-        if (session == null) return false
-        session = null
-        state.value = null
-        return true
-    }
 
     private companion object {
         const val TOKEN_BYTES = 32

@@ -29,8 +29,7 @@ object Protocol {
     /** Text copied on the browser's computer, for Linux's clipboard. */
     const val CLIPBOARD = 6
 
-    /** A controller's buttons and sticks: u8 pad, then events like INPUT, see guest/agent/glassvm_agent.py. */
-    const val GAMEPAD = 7
+    // 7 is taken: the guest's agent expects a controller's events there, which this app does not send.
 
     /** 20 ms of the browser's microphone, 48 kHz 16-bit mono, little endian, on the audio port. */
     const val MIC = 8
@@ -110,8 +109,6 @@ object Protocol {
 
     fun start(width: Int, height: Int, fps: Int): ByteArray =
         ByteBuffer.allocate(6).putShort(width.toShort()).putShort(height.toShort()).putShort(fps.toShort()).array()
-
-    fun gamepad(pad: Int, events: List<InputEvent>): ByteArray = byteArrayOf(pad.toByte()) + input(events)
 
     fun input(events: List<InputEvent>): ByteArray {
         val buffer = ByteBuffer.allocate(events.size * 8)

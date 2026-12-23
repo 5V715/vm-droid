@@ -22,11 +22,6 @@ class ProtocolTest {
     }
 
     @Test
-    fun `gamepad messages start with the pad`() {
-        assertArrayEquals(bytes(2, 0, 3, 0, 0x10, 0xff, 0xff, 0xff, 0xff), Protocol.gamepad(2, listOf(InputEvent(InputEvent.EV_ABS, 0x10, -1))))
-    }
-
-    @Test
     fun `reads back what it writes and rejects bad lengths`() {
         val message = Protocol.read(DataInputStream(Protocol.encode(Protocol.ERROR, "ä".toByteArray()).inputStream()))
         assertEquals(Protocol.ERROR to "ä", message.type to message.payload.decodeToString())

@@ -14,8 +14,7 @@ import java.security.SecureRandom
 
 class SessionsTest {
     private var time = 0L
-    private var ended = 0
-    private val sessions = Sessions(SecureRandom()) { time }.also { it.onEnd = { ended++ } }
+    private val sessions = Sessions(SecureRandom()) { time }
 
     private val minute = 60_000L
 
@@ -25,13 +24,11 @@ class SessionsTest {
     fun secondLoginEndsTheFirstSession() {
         val first = open()
         assertTrue(sessions.valid(first))
-        assertEquals(0, ended)
         val view = sessions.current.value
         val second = open()
         assertNotEquals(first, second)
         assertFalse(sessions.valid(first))
         assertTrue(sessions.valid(second))
-        assertEquals(1, ended)
         // The same browser again must still look like a change to whoever collects the flow.
         assertNotSame(view, sessions.current.value)
         assertNotEquals(view, sessions.current.value)
@@ -51,11 +48,9 @@ class SessionsTest {
     }
 
     @Test
-    fun endEndsOnce() {
+    fun endEndsTheSession() {
         val token = open()
         sessions.end()
-        sessions.end()
-        assertEquals(1, ended)
         assertNull(sessions.current.value)
         assertFalse(sessions.valid(token))
         assertFalse(sessions.setConnected(token, true))
@@ -76,13 +71,10 @@ class SessionsTest {
         time += 10 * minute - 1
         sessions.tick()
         assertTrue(sessions.valid(token))
-        assertEquals(0, ended)
         time += 1
         sessions.tick()
         assertNull(sessions.current.value)
         assertFalse(sessions.valid(token))
-        sessions.tick()
-        assertEquals(1, ended)
     }
 
     @Test
@@ -91,7 +83,6 @@ class SessionsTest {
         time = 30 * minute
         sessions.tick()
         assertNull(sessions.current.value)
-        assertEquals(1, ended)
     }
 
     @Test
@@ -100,13 +91,11 @@ class SessionsTest {
         time = 30 * minute
         assertFalse(sessions.valid(token))
         assertNull(sessions.current.value)
-        assertEquals(1, ended)
 
         val second = open()
         time += 30 * minute
         assertFalse(sessions.setConnected(second, true))
         assertNull(sessions.current.value)
-        assertEquals(2, ended)
     }
 
     @Test
@@ -133,50 +122,6 @@ class SessionsTest {
         assertSame(view, sessions.current.value)
         time = 30 * minute
         assertFalse(sessions.valid(token))
-    }
-
-    /** Runs [endSession] and checks that another thread gets the lock while [Sessions.onEnd] runs. */
-    private fun assertOnEndRunsOutsideTheLock(endSession: () -> Unit) {
-        var calls = 0
-        var seenByAnotherThread = false
-        sessions.onEnd = {
-            calls++
-            val other = Thread { sessions.end() }
-            // Ending again from here would recurse.
-            sessions.onEnd = {}
-            other.start()
-            other.join(5_000)
-            seenByAnotherThread = !other.isAlive
-        }
-        endSession()
-        assertEquals(1, calls)
-        assertTrue(seenByAnotherThread)
-    }
-
-    @Test
-    fun onEndRunsOutsideTheLockAfterEnd() {
-        open()
-        assertOnEndRunsOutsideTheLock { sessions.end() }
-    }
-
-    @Test
-    fun onEndRunsOutsideTheLockWhenASessionIsReplaced() {
-        open()
-        assertOnEndRunsOutsideTheLock { open() }
-    }
-
-    @Test
-    fun onEndRunsOutsideTheLockWhenTickExpiresASession() {
-        open()
-        time = 30 * minute
-        assertOnEndRunsOutsideTheLock { sessions.tick() }
-    }
-
-    @Test
-    fun onEndRunsOutsideTheLockWhenValidExpiresASession() {
-        val token = open()
-        time = 30 * minute
-        assertOnEndRunsOutsideTheLock { sessions.valid(token) }
     }
 
     @Test

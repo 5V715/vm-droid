@@ -1,13 +1,6 @@
 package dev.silas.vmdroid.input
 
-/** Linux key codes (input-event-codes.h) for shortcuts. */
-enum class Key(val code: Int) {
-    ESC(1), BACKSPACE(14), TAB(15), ENTER(28), CTRL(29), SHIFT(42), ALT(56), SPACE(57),
-    HOME(102), UP(103), PAGE_UP(104), LEFT(105), RIGHT(106), END(107), DOWN(108), PAGE_DOWN(109),
-    DELETE(111), SUPER(125),
-    F1(59), F2(60), F3(61), F4(62), F5(63), F6(64), F7(65), F8(66), F9(67), F10(68), F11(87), F12(88),
-}
-
+/** Linux key codes (input-event-codes.h), and the keyboard layouts. */
 object KeyCodes {
     private val ROWS = mapOf(2 to "1234567890", 16 to "qwertyuiop", 30 to "asdfghjkl", 44 to "zxcvbnm")
 
