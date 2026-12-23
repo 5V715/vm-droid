@@ -1,8 +1,11 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.link.AudioLink
+import dev.silas.vmdroid.link.BoundedOutput
 import dev.silas.vmdroid.link.LinkStream
 import dev.silas.vmdroid.link.Protocol
+import dev.silas.vmdroid.link.WaitSupport
+import dev.silas.vmdroid.link.WritePort
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,17 +17,18 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.LockSupport
 
 class AudioLinkTest {
     private class Stream(bytes: ByteArray) : LinkStream {
         override val input = DataInputStream(ByteArrayInputStream(bytes))
         override val output = ByteArrayOutputStream()
         override fun cancel() = Unit
-        override fun shutdown() = Unit
         override fun close() = Unit
     }
 
@@ -86,10 +90,6 @@ class AudioLinkTest {
             override fun write(b: ByteArray) {
                 writing.countDown()
                 stalled?.awaitLikeASocket()
-                if (broken) {
-                    end += "write failed"
-                    throw IOException("broken pipe")
-                }
                 received += Protocol.read(DataInputStream(ByteArrayInputStream(b)))
             }
         }
@@ -110,28 +110,10 @@ class AudioLinkTest {
             speak.flush()
         }
 
-        /** In order: "shutdown", "write failed", "close". */
-        val end = LinkedBlockingQueue<String>()
-
-        @Volatile
-        var refusesShutdown = false
+        val closed = CountDownLatch(1)
 
         override fun cancel() = speak.close()
-
-        /** As the system does it: a write that waits fails. */
-        override fun shutdown() {
-            if (refusesShutdown) throw IOException("not allowed")
-            end += "shutdown"
-            broken = true
-            stalled?.countDown()
-        }
-
-        @Volatile
-        private var broken = false
-
-        override fun close() {
-            end += "close"
-        }
+        override fun close() = closed.countDown()
     }
 
     private val listening = LinkedBlockingQueue<Boolean>()
@@ -212,35 +194,91 @@ class AudioLinkTest {
         }
     }
 
-    @Test
-    fun aGuestThatHangsAndBreaksTheProtocolLeavesNoWriterBehind() =
-        connected(Guest().also { guest = it; it.stalled = CountDownLatch(1) }) { link ->
-            link.sendMic(piece(1))
-            assertTrue(guest.writing.await(5, TimeUnit.SECONDS))
-            guest.say(Protocol.HELLO)
-            assertEquals(
-                listOf("shutdown", "write failed", "close"), List(3) { guest.end.poll(5, TimeUnit.SECONDS) },
-            )
+    /** Never reads, and its connection takes nothing. Waiting really takes time, but [now] runs faster. */
+    private class HangingPort(private val speed: Int) : WritePort {
+        val writer = CompletableFuture<Thread>()
+        private val start = System.nanoTime()
+
+        override fun waitWritable(timeoutMs: Int): Boolean {
+            writer.complete(Thread.currentThread())
+            // Like the system's, which an interrupt does not end.
+            val end = System.nanoTime() + timeoutMs * 1_000_000L / speed
+            while (System.nanoTime() < end) LockSupport.parkNanos(1_000_000)
+            return false
         }
 
-    @Test
-    fun aShutdownThatTheSystemRefusesIsLoggedOnceForAllConnectionsAndTheStreamsStillClose() {
-        val guests = List(2) { Guest().also { it.refusesShutdown = true } }
-        val left = LinkedBlockingQueue(guests)
+        override fun stopBlocking() = Unit
+        override fun writeSome(bytes: ByteArray, offset: Int, length: Int) = error("there is no room")
+        override fun writeBlocking(bytes: ByteArray, offset: Int, length: Int) = error("this would never end")
+        override fun now() = (System.nanoTime() - start) / 1_000_000 * speed
+    }
+
+    /** The guest's side as [Guest], the app's writes as on the phone. */
+    private inner class HangingGuest(val port: HangingPort, private val guest: Guest = Guest()) : LinkStream by guest {
+        override val output = BoundedOutput(port, WaitSupport(log::add))
+        val speak get() = guest.speak
+        val closed get() = guest.closed
+        fun say(type: Int, payload: ByteArray = ByteArray(0)) = guest.say(type, payload)
+
+        /** Like the phone's, reading only fails once nothing more comes. */
+        override fun cancel() = output.cancel()
+    }
+
+    private fun hanging(guest: HangingGuest, test: (AudioLink) -> Unit) {
+        val left = LinkedBlockingQueue(listOf(guest))
         val link = AudioLink({ true }, { left.poll() ?: throw IOException("no more") }, pcm::add, log::add, listening::add)
         link.start()
+        guest.say(Protocol.MIC_ON)
+        assertEquals(true, listening.poll(5, TimeUnit.SECONDS))
         try {
-            for (guest in guests) {
-                guest.say(Protocol.MIC_ON)
-                assertEquals("connected", true, listening.poll(5, TimeUnit.SECONDS))
-                guest.say(Protocol.HELLO)
-                assertEquals(false, listening.poll(5, TimeUnit.SECONDS))
-                assertEquals("close", guest.end.poll(5, TimeUnit.SECONDS))
-            }
+            test(link)
         } finally {
+            guest.speak.close()
             link.close()
         }
-        assertEquals(log.toString(), 1, log.count { "shut down" in it })
+    }
+
+    @Test
+    fun aGuestThatHangsAndBreaksTheProtocolLeavesNoWriterBehind() {
+        val guest = HangingGuest(HangingPort(speed = 1))
+        hanging(guest) { link ->
+            link.sendMic(piece(1))
+            val writer = guest.port.writer.get(5, TimeUnit.SECONDS)
+            guest.say(Protocol.HELLO)
+            assertTrue(guest.closed.await(1, TimeUnit.SECONDS))
+            writer.join(1000)
+            assertFalse(writer.isAlive)
+        }
+    }
+
+    @Test
+    fun closingTheLinkEndsAWriterThatWaits() {
+        val guest = HangingGuest(HangingPort(speed = 1))
+        hanging(guest) { link ->
+            link.sendMic(piece(1))
+            val writer = guest.port.writer.get(5, TimeUnit.SECONDS)
+            guest.speak.close()
+            link.close()
+            writer.join(1000)
+            assertFalse(writer.isAlive)
+        }
+    }
+
+    /** It still sends sound, so that the reading side alone would never notice. */
+    @Test
+    fun aGuestThatDoesNotTakeTheMicrophoneForTwoSecondsLosesTheConnection() {
+        val guest = HangingGuest(HangingPort(speed = 20))
+        hanging(guest) { link ->
+            link.sendMic(piece(1))
+            val deadline = System.nanoTime() + 5_000_000_000
+            while (!guest.closed.await(20, TimeUnit.MILLISECONDS) && System.nanoTime() < deadline) guest.say(Protocol.AUDIO)
+            assertEquals("closed", 0, guest.closed.count)
+            assertFalse(guest.port.writer.get().isAlive)
+            // Logged after closing, and not any more once the link itself is closed.
+            val line = "no sound: Linux did not take the microphone's sound for 2 s"
+            while (line !in log && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue(log.toString(), line in log)
+        }
     }
 
     @Test
@@ -251,7 +289,7 @@ class AudioLinkTest {
             connected(Guest().also { guest = it }) {
                 guest.say(type, byteArrayOf(1))
                 assertEquals(false, listening.poll(5, TimeUnit.SECONDS))
-                assertEquals("$type", "close", generateSequence { guest.end.poll(5, TimeUnit.SECONDS) }.first { it == "close" })
+                assertTrue("$type", guest.closed.await(5, TimeUnit.SECONDS))
             }
         }
     }

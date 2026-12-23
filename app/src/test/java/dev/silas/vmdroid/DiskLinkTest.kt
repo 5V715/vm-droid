@@ -55,7 +55,6 @@ private class SocketStream(private val socket: Socket) : LinkStream {
         }
     })
     override val output = socket.getOutputStream()
-    override fun shutdown() = error("only for the audio link")
     override fun cancel() {
         cancelled = true
     }

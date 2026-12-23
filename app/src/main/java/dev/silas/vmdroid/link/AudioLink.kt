@@ -3,6 +3,7 @@ package dev.silas.vmdroid.link
 import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /** Receives the sound of Linux and sends it a microphone's. Reconnects between [start] and [close]. */
@@ -12,7 +13,7 @@ class AudioLink(
     private val connect: (Long) -> LinkStream,
     /** Gets each piece of sound, see [Protocol.AUDIO]. Empty means silence. */
     private val onPcm: (ByteArray) -> Unit,
-    private val log: (String) -> Unit,
+    log: (String) -> Unit,
     /** Whether a program in Linux listens for a microphone. False again when the connection ends. */
     private val onListening: (Boolean) -> Unit = {},
 ) {
@@ -27,9 +28,6 @@ class AudioLink(
 
     /** Only used on [worker]. */
     private val lines = SoundLines(log)
-
-    /** Only used on [worker]. */
-    private var shutdownLogged = false
     private val mic = ArrayBlockingQueue<ByteArray>(MIC_PIECES)
 
     private val worker = thread(start = false, name = "audio-link", isDaemon = true) { run() }
@@ -83,10 +81,11 @@ class AudioLink(
     private fun serve(stream: LinkStream) {
         mic.clear()
         connected = true
-        val writer = thread(name = "audio-link-mic", isDaemon = true) { writeMic(stream) }
+        val writeProblem = AtomicReference<IOException>()
+        val writer = thread(name = "audio-link-mic", isDaemon = true) { writeMic(stream, writeProblem) }
         try {
             while (!closed) {
-                val message = Protocol.read(stream.input)
+                val message = read(stream, writeProblem)
                 if (message.type in MIC_SWITCHES && message.payload.isNotEmpty()) {
                     throw IOException("message ${message.type} with ${message.payload.size} bytes, expected none")
                 }
@@ -103,24 +102,25 @@ class AudioLink(
         } finally {
             connected = false
             onListening(false)
-            // A guest that hangs without reading keeps the writer waiting, and closing the stream would not wake it.
-            shutDown(stream)
+            // The interrupt ends the writer while it waits for the microphone, this while it waits for the guest.
+            stream.cancel()
             writer.interrupt()
             writer.join(WRITER_TIMEOUT_MS)
         }
     }
 
-    /** Whether Android allows this for the guest's connections is not known yet, so a refusal is logged. */
-    private fun shutDown(stream: LinkStream) {
-        try {
-            stream.shutdown()
+    /** Also fails if writing did: a guest that goes on sending would keep a cancelled stream readable. */
+    private fun read(stream: LinkStream, writeProblem: AtomicReference<IOException>): Protocol.Message {
+        val message = try {
+            Protocol.read(stream.input)
         } catch (e: IOException) {
-            if (!shutdownLogged) log("the sound's connection could not be shut down: ${e.message}")
-            shutdownLogged = true
+            throw writeProblem.get() ?: e
         }
+        writeProblem.get()?.let { throw it }
+        return message
     }
 
-    private fun writeMic(stream: LinkStream) {
+    private fun writeMic(stream: LinkStream, problem: AtomicReference<IOException>) {
         try {
             while (connected) {
                 val pcm = mic.poll(MIC_POLL_MS, TimeUnit.MILLISECONDS) ?: continue
@@ -128,8 +128,9 @@ class AudioLink(
             }
         } catch (_: InterruptedException) {
             // The connection has ended.
-        } catch (_: IOException) {
-            // The reading side reports it.
+        } catch (e: IOException) {
+            // The reading side ends the connection and reports it.
+            problem.set(e)
             stream.cancel()
         }
     }

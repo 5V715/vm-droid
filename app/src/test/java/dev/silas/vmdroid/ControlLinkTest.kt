@@ -28,7 +28,6 @@ class ControlLinkTest {
         override val output = ByteArrayOutputStream()
         val closed = LinkedBlockingQueue<Unit>()
         override fun cancel() = speak.close()
-        override fun shutdown() = Unit
         override fun close() = closed.put(Unit)
 
         fun say(type: Int, payload: ByteArray) {

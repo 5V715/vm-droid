@@ -35,13 +35,24 @@ class CancellableInput(private val descriptor: FileDescriptor) : InputStream() {
                 fd = descriptor
                 events = OsConstants.POLLIN.toShort()
             }
-            while (Os.poll(arrayOf(poll), POLL_MS) == 0) {
+            while (true) {
+                while (Os.poll(arrayOf(poll), POLL_MS) == 0) {
+                    if (cancelled) throw IOException("closed")
+                }
+                readSome(buffer, offset, length)?.let { return it }
                 if (cancelled) throw IOException("closed")
             }
-            return Os.read(descriptor, buffer, offset, length).takeIf { it > 0 } ?: -1
         } catch (e: ErrnoException) {
             throw IOException(e)
         }
+    }
+
+    /** Null if there was nothing after all, which only a descriptor that does not block says, see [VsockWritePort]. */
+    private fun readSome(buffer: ByteArray, offset: Int, length: Int): Int? = try {
+        Os.read(descriptor, buffer, offset, length).takeIf { it > 0 } ?: -1
+    } catch (e: ErrnoException) {
+        if (e.errno != OsConstants.EAGAIN) throw e
+        null
     }
 
     private companion object {
@@ -57,12 +68,6 @@ interface LinkStream : Closeable {
     /** Safe from any thread. The reading thread then fails and calls [close]. */
     fun cancel()
 
-    /**
-     * Ends the connection in both directions, so that a write that waits for the guest fails. For a stream that another
-     * thread writes to, before [close]. Throws if the system does not allow it.
-     */
-    fun shutdown()
-
     /** Only once no thread reads any more. */
     override fun close()
 }
@@ -75,15 +80,71 @@ class VsockStream(private val descriptor: ParcelFileDescriptor) : LinkStream {
 
     override fun cancel() = source.cancel()
 
-    override fun shutdown() {
-        try {
-            Os.shutdown(descriptor.fileDescriptor, OsConstants.SHUT_RDWR)
-        } catch (e: ErrnoException) {
-            throw IOException(e)
+    override fun close() {
+        runCatching { descriptor.close() }
+    }
+}
+
+/**
+ * [VsockStream] for the audio link, whose writer must not wait for ever for a guest that stopped reading.
+ *
+ * Shutting the connection down would free a waiting writer, but a Pixel 9a with Android 17 refuses that (EACCES).
+ */
+class AudioVsockStream private constructor(
+    private val stream: VsockStream, override val output: BoundedOutput,
+) : LinkStream by stream {
+    constructor(descriptor: ParcelFileDescriptor, support: WaitSupport) :
+        this(VsockStream(descriptor), BoundedOutput(VsockWritePort(descriptor.fileDescriptor), support))
+
+    override fun cancel() {
+        output.cancel()
+        stream.cancel()
+    }
+}
+
+/**
+ * Writing without blocking. Waiting alone is not enough: Linux's vsock reports room as soon as there is one byte, and a
+ * blocking write then still waits until the rest of the message has room too.
+ *
+ * O_NONBLOCK is for both directions of the connection, so [CancellableInput] can cope with it.
+ *
+ * Not proven on a phone: that Android allows O_NONBLOCK and polling for POLLOUT on the guest's connections. Polling them
+ * for POLLIN works. If it refuses, [WaitSupport] says so in the log.
+ */
+private class VsockWritePort(private val descriptor: FileDescriptor) : WritePort {
+    private val plain = FileOutputStream(descriptor)
+
+    override fun waitWritable(timeoutMs: Int): Boolean {
+        val poll = StructPollfd().apply {
+            fd = descriptor
+            events = OsConstants.POLLOUT.toShort()
+        }
+        val ready = orRefused { Os.poll(arrayOf(poll), timeoutMs) }
+        if (ready > 0 && poll.revents.toInt() and OsConstants.POLLOUT == 0) throw IOException("the connection has ended")
+        return ready > 0
+    }
+
+    override fun stopBlocking() {
+        orRefused {
+            val flags = Os.fcntlInt(descriptor, OsConstants.F_GETFL, 0)
+            Os.fcntlInt(descriptor, OsConstants.F_SETFL, flags or OsConstants.O_NONBLOCK)
         }
     }
 
-    override fun close() {
-        runCatching { descriptor.close() }
+    override fun writeSome(bytes: ByteArray, offset: Int, length: Int): Int = try {
+        Os.write(descriptor, bytes, offset, length)
+    } catch (e: ErrnoException) {
+        if (e.errno != OsConstants.EAGAIN) throw IOException(e)
+        0
+    }
+
+    override fun writeBlocking(bytes: ByteArray, offset: Int, length: Int) = plain.write(bytes, offset, length)
+
+    override fun now() = System.nanoTime() / 1_000_000
+
+    private inline fun <T> orRefused(call: () -> T): T = try {
+        call()
+    } catch (e: ErrnoException) {
+        throw WaitRefusedException(e.message ?: e.toString())
     }
 }
