@@ -46,7 +46,7 @@ internal class Connection(
     // time stamps are already on its clock.
     private val source = engine.factory.createVideoSource(true, false)
     private val track = engine.factory.createVideoTrack("screen", source)
-    private val sound = SoundTrack(engine, audio, ::onThread, log)
+    private val sound = SoundTrack(engine, audio, vm.mic, ::onThread, log)
     private val peer: PeerConnection = engine.factory.createPeerConnection(
         // No servers: only addresses of this phone are offered.
         PeerConnection.RTCConfiguration(emptyList()),
@@ -85,6 +85,9 @@ internal class Connection(
     private var flooded = false
 
     fun accept(offer: String) = guarded {
+        // Before anything can be received. libwebrtc then opens no output at all, and still hands the browser's
+        // microphone to its sink: a timer of its own asks for the sound every 10 ms instead of the speaker.
+        peer.setAudioPlayout(false)
         engine.encoders.onFailure = { onThread { onEnd(this, "The phone's hardware H.264 encoder failed.") } }
         val taken = Description(onSet = ::answer, failure = "The browser's offer could not be used.")
         peer.setRemoteDescription(taken, SessionDescription(SessionDescription.Type.OFFER, offer))

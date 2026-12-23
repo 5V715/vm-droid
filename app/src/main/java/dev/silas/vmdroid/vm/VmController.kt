@@ -21,6 +21,7 @@ import dev.silas.vmdroid.link.ControlLink
 import dev.silas.vmdroid.link.GuestInfo
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.link.VsockStream
+import dev.silas.vmdroid.stream.MicIn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -59,11 +60,17 @@ class VmController(
     /** Text copied on the browser's computer goes to Linux and back. */
     val clipboard = ClipboardSync { send(Protocol.CLIPBOARD, it.encodeToByteArray()) }
 
+    /** The microphone of the browser's computer. */
+    val mic = MicIn { audioLink?.sendMic(it) }
+
     private val mutableLog = MutableStateFlow<List<String>>(emptyList())
     val log: StateFlow<List<String>> = mutableLog
 
     @Volatile
     private var link: ControlLink? = null
+
+    @Volatile
+    private var audioLink: AudioLink? = null
 
     /** Gets what Linux plays, see [AudioLink], on the link's thread. It must not block. */
     @Volatile
@@ -163,7 +170,7 @@ class VmController(
         )
         var control: ControlLink? = null
         val audio = AudioLink(
-            { guestInfo.get() != null && !rejected() }, { VsockStream(running.connect(it)) }, { onSound(it) }, ::log,
+            { guestInfo.get() != null && !rejected() }, { VsockStream(running.connect(it)) }, { onSound(it) }, ::log, mic::linuxListens,
         )
         val files = FileLink({ guestInfo.get() != null && !rejected() }, running::connect, ::fileServer, ::log)
         val collectors = mutableListOf<CancellableInput>()
@@ -194,6 +201,7 @@ class VmController(
             link = control
             control.start()
             files.start()
+            audioLink = audio
             audio.start()
             while (running.isRunning && !stopRequested && !rejected()) {
                 sequence.up(secondsUp())
@@ -219,6 +227,7 @@ class VmController(
         } finally {
             link = null
             control?.close()
+            audioLink = null
             audio.close()
             files.close()
             running.kill()

@@ -11,8 +11,8 @@ import dev.silas.vmdroid.vm.DisplayMode
 import java.nio.ByteBuffer
 
 /**
- * What the browser may do to Linux: type, move the pointer, say how large its window is, and share
- * the clipboard.
+ * What the browser may do to Linux: type, move the pointer, say how large its window is and whether its
+ * microphone is on, and share the clipboard.
  *
  * The browser is not trusted. A message is checked completely before any of it is used, and only the
  * types in [onMessage] get through at all, so the page cannot shut Linux down, for example.
@@ -21,6 +21,7 @@ import java.nio.ByteBuffer
  */
 class BrowserControl(
     private val clipboard: ClipboardSync,
+    private val mic: MicIn,
     /** Hands a message to the guest without waiting. False if it did not take it. */
     private val send: (Int, ByteArray) -> Boolean,
     private val setDisplay: (DisplayMode) -> Unit,
@@ -53,6 +54,7 @@ class BrowserControl(
     override fun onOpen(sendToBrowser: (ByteArray) -> Unit) {
         current = Session()
         clipboard.connect { text -> ClipboardParts.forBrowser(text).forEach(sendToBrowser) }
+        mic.connect(sendToBrowser)
     }
 
     @Synchronized
@@ -68,6 +70,7 @@ class BrowserControl(
                 Protocol.CLIPBOARD_BEGIN -> session.assembly.begin(payload)
                 Protocol.CLIPBOARD_PART -> session.assembly.part(payload)
                 Protocol.CLIPBOARD_END -> session.assembly.end(payload, clipboard::fromBrowser)
+                Protocol.MIC_STATE -> micState(payload)
                 else -> "a type that is not allowed"
             }
         }
@@ -80,6 +83,7 @@ class BrowserControl(
         val session = current ?: return
         current = null
         clipboard.disconnect()
+        mic.disconnect()
         // Otherwise a key that was down when the browser vanished would repeat forever.
         val refused = letGo(session.held)
         if (refused.isNotEmpty()) {
@@ -133,6 +137,13 @@ class BrowserControl(
     private fun clipboardText(payload: ByteArray): String? {
         if (payload.size !in 1..Protocol.CLIPBOARD_LIMIT) return "a clipboard text that is empty or too long"
         clipboard.fromBrowser(utf8(payload) ?: return "a clipboard text that is not UTF-8")
+        return null
+    }
+
+    /** Only what the browser says: [MicIn] still drops its sound while Linux does not want any. */
+    private fun micState(payload: ByteArray): String? {
+        if (payload.size != 1 || payload[0] !in 0..1) return "a malformed microphone state"
+        mic.browserSends(payload[0].toInt() == 1)
         return null
     }
 

@@ -1,24 +1,30 @@
 package dev.silas.vmdroid.stream
 
+import org.webrtc.AudioTrack
 import org.webrtc.MediaConstraints
 import org.webrtc.RtpSender
 import org.webrtc.RtpTransceiver
 
 /**
  * Linux's sound on one connection, as Opus. The sound itself comes from [GuestAudio], through the
- * recording that [StreamEngine] replaces.
+ * recording that [StreamEngine] replaces. In the other direction the same transceiver brings the browser's
+ * microphone, which goes to [mic] and is never played here, see [Connection.accept].
  *
  * Everything runs on the connection's thread.
  */
 internal class SoundTrack(
     engine: StreamEngine,
     private val audio: GuestAudio,
+    private val mic: MicIn,
     private val onThread: (() -> Unit) -> Unit,
     private val log: (String) -> Unit,
 ) : AutoCloseable {
     private val source = engine.factory.createAudioSource(UNCHANGED)
     private val track = engine.factory.createAudioTrack("sound", source)
     private var sender: RtpSender? = null
+
+    /** The browser's. Belongs to the connection. */
+    private var received: AudioTrack? = null
     private var complained = false
 
     /** Before the answer is made. */
@@ -27,8 +33,9 @@ internal class SoundTrack(
         sender.setTrack(track, false)
         // Must differ from the picture's, or browsers hold the picture back to match it, see StreamIds.
         sender.streams = listOf(StreamIds.SOUND)
-        transceiver.direction = RtpTransceiver.RtpTransceiverDirection.SEND_ONLY
+        transceiver.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV
         this.sender = sender
+        received = (transceiver.receiver.track() as? AudioTrack)?.also { it.addSink(mic) }
     }
 
     /** Once the answer is applied: before, there are no encodings to set anything on. */
@@ -59,6 +66,8 @@ internal class SoundTrack(
     fun stop() {
         if (sender != null) audio.listen(null)
         sender = null
+        received?.removeSink(mic)
+        received = null
     }
 
     /** After the connection is disposed. */

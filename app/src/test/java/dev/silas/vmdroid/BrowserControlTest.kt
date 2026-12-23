@@ -7,6 +7,7 @@ import dev.silas.vmdroid.link.InputEvent.Companion.EV_KEY
 import dev.silas.vmdroid.link.InputEvent.Companion.EV_REL
 import dev.silas.vmdroid.link.Protocol
 import dev.silas.vmdroid.stream.BrowserControl
+import dev.silas.vmdroid.stream.MicIn
 import dev.silas.vmdroid.vm.DisplayMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -30,9 +31,12 @@ class BrowserControlTest {
 
     private val clipboard = ClipboardSync { if (linked) sent += Protocol.CLIPBOARD to it.encodeToByteArray().toList(); linked }
     private val toBrowser = mutableListOf<ByteArray>()
+    private val heard = mutableListOf<ByteArray>()
+    private val mic = MicIn { heard += it }
 
     private val control = BrowserControl(
         clipboard = clipboard,
+        mic = mic,
         send = { type, payload -> if (linked) sent += type to payload.toList(); linked },
         setDisplay = {
             check(!displayFails) { "no display" }
@@ -48,6 +52,56 @@ class BrowserControlTest {
     fun open() {
         clipboard.start()
         control.onOpen { toBrowser += it }
+        // It starts with whether Linux listens for a microphone, which has a test of its own.
+        toBrowser.clear()
+    }
+
+    /** Whether the browser's microphone is on: Linux listens, and 20 ms are heard. */
+    private fun micIsOn(): Boolean {
+        mic.linuxListens(true)
+        heard.clear()
+        mic.onData(ByteBuffer.wrap(ByteArray(1920)), 16, 48_000, 1, 960, 0)
+        return heard.isNotEmpty()
+    }
+    private fun micState(vararg payload: Byte) = control.onMessage(Protocol.encode(Protocol.MIC_STATE, payload))
+
+    @Test
+    fun theBrowserSaysWhetherItsMicrophoneIsOn() {
+        assertEquals(false, micIsOn())
+        micState(1)
+        assertEquals(true, micIsOn())
+        micState(0)
+        assertEquals(false, micIsOn())
+        micState(1)
+        control.onClose()
+        assertEquals("ends with the connection", false, micIsOn())
+        assertEquals("nothing of it is a message for the guest", emptyList<Any>(), sent)
+    }
+
+    @Test
+    fun anythingButOneByteOfZeroOrOneIsNoMicrophoneState() {
+        for (bad in listOf(byteArrayOf(), byteArrayOf(2), byteArrayOf(-1), byteArrayOf(1, 1), byteArrayOf(1, 0), ByteArray(4096) { 1 })) micState(*bad)
+        assertEquals(false, micIsOn())
+        micState(1)
+        for (bad in listOf(byteArrayOf(), byteArrayOf(2), byteArrayOf(-128), byteArrayOf(0, 0))) micState(*bad)
+        assertEquals(true, micIsOn())
+        // It is only for the other direction.
+        control.onMessage(Protocol.encode(Protocol.MIC_WANTED, byteArrayOf(0)))
+        assertEquals(true, micIsOn())
+        control.onClose()
+        assertEquals(lines.toString(), 2, lines.size)
+    }
+
+    @Test
+    fun theBrowserLearnsWhetherLinuxListens() {
+        fun wanted(value: Byte) = Protocol.encode(Protocol.MIC_WANTED, byteArrayOf(value)).toList()
+        control.onClose()
+        control.onOpen { toBrowser += it }
+        mic.linuxListens(true)
+        assertEquals("when it opens, and on a change", listOf(wanted(0), wanted(1)), toBrowser.map { it.toList() })
+        control.onClose()
+        mic.linuxListens(false)
+        assertEquals(2, toBrowser.size)
     }
 
     private fun paste(text: String) = control.onMessage(Protocol.encode(Protocol.CLIPBOARD, text.toByteArray()))
@@ -157,7 +211,10 @@ class BrowserControlTest {
         clipboard.fromLinux("nobody there")
         assertEquals(0, toBrowser.size)
         control.onOpen { toBrowser += it }
-        assertEquals(listOf(Protocol.encode(Protocol.GUEST_CLIPBOARD, "nobody there".toByteArray()).toList()), toBrowser.map { it.toList() })
+        assertEquals(
+            listOf(Protocol.encode(Protocol.GUEST_CLIPBOARD, "nobody there".toByteArray()).toList()),
+            toBrowser.filter { it[0].toInt() != Protocol.MIC_WANTED }.map { it.toList() },
+        )
     }
 
     @Test
@@ -220,6 +277,7 @@ class BrowserControlTest {
         for (type in (0..255) - listOf(
             Protocol.INPUT, Protocol.ABS_INPUT, Protocol.TEXT, Protocol.SIZE,
             Protocol.CLIPBOARD, Protocol.CLIPBOARD_BEGIN, Protocol.CLIPBOARD_PART, Protocol.CLIPBOARD_END,
+            Protocol.MIC_STATE,
         )) {
             control.onMessage(Protocol.encode(type))
             control.onMessage(Protocol.encode(type, "text".toByteArray()))
@@ -381,7 +439,7 @@ class BrowserControlTest {
     fun dropsAreLoggedOncePerReasonWithTheirNumber() {
         repeat(1_000) {
             control.onMessage(byteArrayOf(1, 2, 3))
-            control.onMessage(Protocol.encode(it % 200 + 40))
+            control.onMessage(Protocol.encode(it % 200 + 41))
             send(Protocol.INPUT, event(EV_KEY, 600, 1))
         }
         control.onClose()
