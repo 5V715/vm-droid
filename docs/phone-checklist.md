@@ -34,6 +34,8 @@ browser on the same Wi-Fi.
 18. [ ] Tap Disconnect. The browser goes back to the login, and the app says "No browser is logged in."
 19. [ ] Log in again, then tap Shut down (or use the notification). "Shutting down", then "Linux is off" without an error. The
         notification is gone and the address no longer answers.
+        Known issue until it is fixed: "Shutting down" lasts 30 s, and the Log says "Linux did not shut down in time,
+        turning it off".
 20. [ ] Start again: the fingerprint, no recovery key, no install. Files made before are still there.
 21. [ ] Cancel the fingerprint prompt: "Not confirmed.", and Start works again.
 22. [ ] While Linux runs, swipe the app away from the recent apps, then open it: it still shows the running Linux.
@@ -99,6 +101,9 @@ browser on the same Wi-Fi.
 - [ ] USB tethering, with the phone's Wi-Fi still connected: log in on the address of the USB network. The desktop appears, and the app's
       Log has "Network interfaces: …" and "Stream address offered: …" lines with that address.
 - [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access.
+- [ ] With a VPN on the phone (and Wi-Fi on): note whether the page loads and the desktop appears on the Wi-Fi address,
+      which addresses the app lists, and the Log's "Stream address offered: …" lines. The same without Wi-Fi, from a
+      computer on the VPN, if there is one. The README says that this is not tried: update it with the result.
 - [ ] A short sound right after a silence, such as a notification, plays without a click or a gap in its first moments.
 - [ ] Clipboard, in Chrome (allow clipboard access when it asks): copy a text on the computer, click the desktop, paste in Linux:
       it is that text. Also copy on the computer and press Ctrl+V (Cmd+V on macOS) straight after switching to the page.

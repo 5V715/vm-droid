@@ -1,7 +1,293 @@
 # VM Droid
 
-The Linux virtual machine of [glass-vm](https://github.com/5V715/glass-vm) on an Android phone, served
-to any browser on the same network. It is being built, and has not been tried on a phone yet.
+A Linux desktop in a virtual machine on your Android phone, used from a web browser nearby. The phone
+runs the VM and serves its desktop as a web page. The browser is the screen, keyboard, mouse,
+speaker and, if you switch it on, microphone. What Linux stores is encrypted on the phone.
 
-- [Design](docs/superpowers/specs/2026-12-22-vm-droid-design.md)
-- [Plan of milestone 1](docs/superpowers/plans/2026-12-22-vm-droid-milestone-1.md)
+- **Linux:** Debian 13 (ARM64) with labwc, Chromium, Firefox, a terminal, a file manager and an app
+  store (GNOME Software with Debian's packages and Flathub).
+- **Picture:** H.264 from the phone's hardware encoder, sent with WebRTC, up to 60 frames per second.
+  The desktop takes the size of the browser window.
+- **Sound:** what Linux plays is heard in the browser. The browser's microphone can be passed to
+  Linux.
+- **Clipboard:** text, in both directions between the browser's computer and Linux.
+- **Storage:** an encrypted disk that opens with your fingerprint, or with a recovery key.
+- **No root.** It needs a few ADB commands once.
+
+It is built on [glass-vm](https://github.com/5V715/glass-vm), which shows the same kind of VM on an
+external display.
+
+> **Status:** early. On one Pixel 9a with Android 17, an early build installed Linux, unlocked it
+> with the fingerprint, logged a browser in, and showed a desktop that took keyboard, mouse and window
+> resizing. Much of what came after is not proven on a phone yet, see [Limits](#limits).
+
+## Requirements
+
+- Android 16 or newer on an ARM64 phone that supports the Android Virtualization Framework with
+  non-protected VMs (for example Pixels).
+- A fingerprint set up on the phone.
+- About 5 GB of free storage. Linux can grow to 16 GiB, or to another size that you choose before the
+  install.
+- A computer with ADB, once, for the setup.
+- A computer or tablet with a web browser that has WebRTC and H.264, on the same network as the
+  phone: the same Wi-Fi, the phone's hotspot, or USB tethering.
+
+## Install
+
+1. Download `vm-droid-apk` from the latest *App* run and `vm-droid-guest` from the latest *Guest
+   image* run under **Actions** on GitHub. Unpack each download once, which gives `app-debug.apk` and
+   `vm-droid-guest.zip`. Keep that second file zipped. The app says when the image is too old for it.
+   GitHub deletes these downloads after a few days; then run the workflow again.
+2. Install the app: `adb install app-debug.apk`
+3. Allow it to run custom VMs:
+
+   ```sh
+   adb shell pm grant dev.silas.vmdroid android.permission.MANAGE_VIRTUAL_MACHINE
+   adb shell pm grant dev.silas.vmdroid android.permission.USE_CUSTOM_VIRTUAL_MACHINE
+   adb shell settings put global hidden_api_blacklist_exemptions Landroid/system/virtualmachine/VirtualMachineCustomImageConfig,Landroid/system/virtualmachine/VirtualMachineConfig,Landroid/system/virtualmachine/VirtualizationService,Landroid/system/virtualizationservice/
+   adb shell am force-stop dev.silas.vmdroid
+   ```
+
+   The third command lets **every** app on the phone use these internal virtualization interfaces.
+   Apps still need the two permissions above to run a VM. It replaces an exemption list that another
+   app may have set. Undo it with `adb shell settings delete global hidden_api_blacklist_exemptions`.
+4. Copy `vm-droid-guest.zip` to the phone.
+
+While something is missing, the app lists it, with the command to run.
+
+## First start
+
+1. Open VM Droid, tap **Import image** and choose `vm-droid-guest.zip`.
+2. Look through **Settings** if you like. The disk size can only be chosen before the install.
+3. Tap **Start**. Android asks once about notifications. Then **Unlock Linux** asks for the
+   fingerprint.
+4. The app shows the **recovery key**: 32 letters and digits. Store it in a password manager or write
+   it down. It is shown only this once. Then tap **I saved it**.
+5. Linux is installed onto the encrypted disk. This takes a minute or two.
+
+Later starts need only the fingerprint. Trying GPU modes may make the first starts slower, see
+[Settings](#settings).
+
+## Use it from a browser
+
+While Linux runs, the app shows:
+
+- under **Open in a browser on the same network**, one address for each network of the phone, such as
+  `https://<phone's IP>:8443`, with what it is (Wi-Fi, Hotspot, USB, …);
+- a **login code** of six digits.
+
+Then, on the computer:
+
+1. Open the address. Type `https://` and the port too.
+2. The browser warns about the certificate, because the phone made it itself. Before you accept it,
+   compare fingerprints: in the app tap **Details** to see the **Certificate fingerprint (SHA-256)**,
+   and open the certificate details in the browser. They must be the same. If they differ, do not go
+   on. The browser asks once for each address.
+3. Type the code and click **Log in**. The desktop fills the window.
+
+A code is valid for 60 seconds and for one login. Three wrong tries replace it. Ten wrong tries in a
+row block all logins until you tap **Allow logins** on the phone.
+
+There is one session at a time: a new login ends the previous one. A session ends with **Log out** in
+the page, with **Disconnect** or **Shut down** on the phone, or after 30 minutes without a
+connection. Closing the tab does not end it at once. The app shows who is connected.
+
+The VM keeps running when the browser disconnects, and the page reconnects by itself while its
+session is valid.
+
+In Linux: right-click the desktop for the menu, Super+Space for all apps, Super+Enter for a terminal.
+The user is `glass`, with `sudo` and no password. The name comes from glass-vm.
+
+Shut Linux down with **Shut down** in the app or its notification, see [Known issues](#known-issues).
+
+## Toolbar
+
+A small handle at the top edge of the page opens it. Some buttons are left out where the browser
+cannot do what they are for.
+
+| | |
+| --- | --- |
+| **Full screen** | In Chromium browsers, keys such as Esc and Alt+Tab then reach Linux. |
+| **Lock pointer** | Relative mouse movement, for programs that need it. Esc leaves it. |
+| **Esc, Tab, Super, Alt+Tab, Ctrl+Alt+Del** | Keys that the browser or your computer may keep for itself. |
+| **Keyboard** | Opens the on-screen keyboard of a touch device. |
+| **Mute** | Silences Linux's sound in this browser. |
+| **Microphone** | Off until you click it. See below. |
+| **Smooth playback** | Lets the browser buffer the picture, for a bad network: smoother, but later. Kept until the tab is closed. |
+| **Log out** | Ends the session. |
+
+- **Touch:** one finger moves the pointer and taps, two fingers scroll, a long press is a right click.
+- **Sound:** some browsers wait for a click first. The toolbar then says *Sound is off — click to turn
+  it on*.
+- **Statistics:** the open toolbar shows size, frame rate, dropped frames, bit rate, the delay of each
+  stage (phone encode, network round trip, browser buffer, decode) and an estimated delay from phone to
+  screen. The estimate leaves out Linux's own drawing, the copy of the picture, how the phone paces
+  its packets, your screen, and the way of your input to Linux.
+
+### Microphone
+
+The **Microphone** button passes the microphone of the browser's computer to programs in Linux. The
+browser asks for your permission. The page never asks because Linux wants it: when a program listens
+while the button is off, the open toolbar only says so. The microphone goes off with the button, when
+the connection ends, or after the tab was hidden for 60 seconds. The phone's own microphone is not
+used, and the app has no permission to record.
+
+### Clipboard
+
+Text only, up to 1 MiB.
+
+- **Where the browser gives pages access to the clipboard** (Chromium browsers, after you allow it):
+  what you copy in Linux arrives on your computer, and your computer's clipboard goes to Linux when
+  you come back to the page or paste. A first paste while the browser is still asking for permission
+  can paste the older text.
+- **Elsewhere** (Firefox, Safari): paste with Ctrl+V (Cmd+V on a Mac) or the browser's paste. The
+  toolbar shows the last text copied in Linux, with a **Copy** button. Such a browser cannot tell the
+  page whether your computer's clipboard is new. So Ctrl+V pastes your computer's text whenever it
+  differs from the text the page last sent to Linux or copied to your computer, even if you copied
+  something newer inside Linux. Use Linux's own paste then, such as a program's menu.
+- An image on your computer's clipboard reads as empty; pictures are not transferred.
+- On a Mac, Cmd+V also ends with a tap of Control in Linux. This is not tested on a real desktop.
+
+## Networks
+
+- The browser and the phone must reach each other directly. VM Droid contacts no STUN or TURN server
+  and has no relay. Some public and guest Wi-Fi networks do not let their devices talk to each other.
+- Wi-Fi, the phone's hotspot and USB tethering can be used at the same time. Each has its own address.
+  A hotspot can show as Wi-Fi.
+- **The web server listens on every network interface of the phone**, also mobile data and a VPN.
+  The app lists addresses of Wi-Fi, hotspot, Wi-Fi Direct, Ethernet, USB and Bluetooth networks, and
+  others only when there is none of these. Whoever can reach the phone on any network gets the login
+  page, and still needs the code.
+- **VPN on the phone:** not tried. The stream may then fail even over Wi-Fi. The
+  [phone checklist](docs/phone-checklist.md) has the check.
+- The phone also announces the server with mDNS as the service `vm-droid` (`_https._tcp`). That does
+  not give it a host name: type the IP address that the app shows.
+
+## Settings
+
+Change them while Linux is off.
+
+- **Graphics:** *Automatic* tries the GPU modes in turn and remembers which ones fail, until Android
+  is updated or you import an image. **Try failed GPU modes again** forgets them too. You can also
+  pick *VirGL*, *gfxstream* or *Software*. The app shows which renderer is really in use, and says so
+  when there is no GPU acceleration. Software rendering works without the GPU but is slow, and its
+  last fallback has no network.
+  On the tested Pixel 9a, the mode *GPU for apps* works (programs use the GPU, the CPU draws the
+  desktop); *VirGL* and *GPU for everything* crashed. Other phones may differ.
+- **Memory:** 2, 3 (default), 4 or 6 GiB.
+- **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
+- **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
+- **Disk size:** 8, 16 (default), 32 or 64 GiB, before the install only. Only what is used takes space.
+- **Shared folder:** off by default. A folder of the phone that you choose is `~/Android` in Linux.
+  **Files in it are outside the encrypted disk.** Screenshots (Print key or the menu) go to its
+  `Screenshots/`, or to `~/Pictures/Screenshots` without a shared folder.
+- **Reinstall Linux:** erases everything in Linux, after you type `erase`.
+
+To update Linux's image, shut down and use **Replace image**. Your files and installed programs stay.
+The next start copies VM Droid's own parts from the new image onto your disk. Debian's packages are
+updated with `apt` inside Linux.
+
+## Recovery
+
+The fingerprint key stops working when you add a new fingerprint. Then, and when no fingerprint can be
+used at all, **Start** asks for the recovery key. Type it on the phone. Spaces, dashes and upper or
+lower case do not matter.
+
+- With a fingerprint set up, one prompt stores a new key, and later starts need only the fingerprint.
+- Without one, the recovery key opens Linux for that start only.
+
+**If both the fingerprint key and the recovery key are lost, everything in Linux is lost.** The same
+happens if you uninstall the app or clear its data. There is no backup: Android's backup is turned off
+for this app.
+
+## What protects what
+
+- **Encryption** (LUKS2, AES-XTS, inside Linux): protects Linux's disk while the VM is off, for
+  example on a stolen or copied phone. The disk key is stored only wrapped by a hardware-backed
+  Android Keystore key that needs a strong biometric (the fingerprint) for every use. The recovery key
+  opens the disk without it, so keep it safe. It does **not** protect a running VM against a rooted or
+  compromised phone: this is not a protected VM, so Android's system can see its memory, and with it
+  the disk key. Which parts of the disk are unused is visible. The shared folder is not encrypted.
+- **Fingerprint:** needed to start the VM, except with the recovery key. It does not protect a VM that
+  already runs.
+- **One-time code:** keeps out others on the network who cannot see the phone's screen. Anyone who
+  sees a current code can use it to log in, which ends your session. It does not protect against what
+  is under *Known limit* below.
+- **Certificate fingerprint:** comparing it shows whether the browser talks to your phone or to
+  someone in between. It helps only if you compare it.
+- **In transit:** HTTPS for the page and the connection setup, DTLS-SRTP for the stream and input.
+- **Not covered:** a rooted or compromised phone while the VM runs; key loggers or screen capture on
+  the computer whose browser is used. Someone at that computer can use your open session. Log out
+  when you leave it. What you copied from Linux stays on its clipboard.
+
+**Known limit:** with a self-signed certificate, an attacker who controls the network and whose
+certificate warning is accepted could relay the code and take over the session. The phone's "who is
+connected" line and the fingerprint comparison are the defence for now.
+
+**The builds are debug builds.** Someone with ADB access to the phone can read the app's private files
+and reach into the running app. Turn USB debugging off after the setup if you do not need it. The
+debug signing key is in this repository, so anyone who has it can make an APK that installs as an
+update over yours. Install only APKs that you built or got from this repository's builds.
+
+## Limits
+
+- Same network only.
+- One VM, one browser at a time.
+- No x86 programs. No controllers. No file upload or download in the page (use the shared folder).
+- Linux has no hardware video decoding, so video in Linux uses the CPU.
+- The mouse pointer is drawn by Linux, so it trails your hand by the delay of the stream. Drawing it in
+  the browser would need a patched compositor library.
+- The server holds at most 64 connections in total. One device on the network, or a program in Linux,
+  could use them all up and keep **new** connections out. Existing ones are not affected.
+- The app relies on Android internals, so a system update can break it.
+- Battery use and heat are not measured.
+
+**Not proven on a phone yet:**
+
+- the picture over USB tethering, after a fix for it;
+- sound, with picture and sound sent as separate streams;
+- the clipboard;
+- the microphone, including that the phone opens no audio output for it;
+- real encode times.
+
+## Known issues
+
+- **Linux does not turn the VM off by itself.** After **Shut down** the app waits 30 seconds although
+  Linux has reached "Power down", then turns the VM off, and the Log says *Linux did not shut down in
+  time, turning it off*. For the same reason, do not use *Shut down* inside Linux: the VM stays on.
+  This is to be fixed before the first milestone is closed.
+
+## If it doesn't work
+
+Open **Log** and tap **Copy log**. It has the phone's model and Android build, Linux's boot and console
+output, the VM monitor's messages from Android, the certificate fingerprint, and the names of the
+phone's network interfaces.
+
+Read it before you paste it somewhere. It has the addresses of the phone's local networks, and **on
+Wi-Fi with public IPv6 that includes a public address**. Addresses of mobile data and VPN interfaces
+are kept out. Console output can contain whatever programs in Linux print. The app does not write the
+login code, keys, session tokens or clipboard text into it. The same lines also go to Android's system
+log.
+
+## Later
+
+Not part of this milestone: a relay, so that phones' VMs are reachable over the internet, and WebUSB.
+
+## Development
+
+Needs JDK 17, the Android SDK and NDK, and Node 22.
+
+- `app/`: the Android app. `./gradlew testDebugUnitTest lintDebug assembleDebug` builds the page too.
+- `web/`: the page. `npm --prefix web ci && npm --prefix web test && npm --prefix web run build`
+- `guest/`: the Linux image.
+  - `python3 -m unittest -v` in `guest/agent`.
+  - `sudo guest/build.sh`, then `python3 guest/disk_test.py` and `python3 guest/boot_test.py` (ARM64
+    Debian or Ubuntu; [the workflow](.github/workflows/guest.yml) lists the packages).
+- There are no R8 keep rules for libwebrtc. Add them before turning on code shrinking.
+- [Design](docs/superpowers/specs/2026-12-22-vm-droid-design.md),
+  [plan of milestone 1](docs/superpowers/plans/2026-12-22-vm-droid-milestone-1.md),
+  [phone checklist](docs/phone-checklist.md)
+
+The app and the guest started as a copy of [glass-vm](https://github.com/5V715/glass-vm). The
+shared-memory display is based on the research and protocol design of
+[scion-avf](https://github.com/dylanneve1/scion-avf) (MIT-0).
