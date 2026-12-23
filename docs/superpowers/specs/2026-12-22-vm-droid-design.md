@@ -179,8 +179,11 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   connection whose address on the phone belongs to any other interface (mobile data, a VPN, the VM's own
   network, an unknown name) is closed before TLS. The same rule decides which addresses the app shows and
   which ICE candidates the browser gets. If there is no local network, the app says so and lists nothing.
-  The rule looks at the address that was called, not at where the call came from: whether Linux in the VM can
-  call the phone's Wi-Fi address, and so reach the login page, is to be checked on the phone.
+  A second rule looks at the caller: a call to a local address is also closed before TLS if the caller's address
+  lies in the subnet of an interface that is not local, so that Linux in the VM cannot reach the login page
+  through the phone's Wi-Fi address. That is to be checked on the phone. If the subnets overlap, the local one
+  wins, so that no real browser is locked out. A caller in no subnet of the phone is answered, and so is one from
+  an interface whose subnet Android does not tell.
 - **Certificate:** self-signed, made at first start (ECDSA P-256, ten years, no address names, so a
   changed address needs no new certificate). The browser warns once per computer and address. The app shows the certificate's SHA-256
   fingerprint so it can be compared. A publicly trusted certificate comes with the relay milestone.

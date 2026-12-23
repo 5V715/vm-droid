@@ -128,9 +128,11 @@ browser on the same Wi-Fi.
       and lists no address.
 - [ ] While a browser is connected, the Log's "Stream address offered: …" lines name only local addresses. For mobile data, a
       VPN and the VM's own network it says "Stream address kept back: <interface>".
-- [ ] In a terminal in Linux: `curl -k -m 5 https://<the phone's Wi-Fi address>:8443/`. If it prints the page, programs in Linux
-      reach the login; the README ("Networks") and the spec ("Where it answers") call this unchecked, so correct them. The same
-      with the address of Linux's gateway (`ip route`), which must fail.
+- [ ] In a terminal in Linux: `curl -k -m 5 https://<the phone's Wi-Fi address>:8443/`. It must fail at once, and the Log says nothing
+      about it. If it prints the page, report the names in the Log's "Network interfaces: …" line and which of them is the VM's, with
+      the length of its prefix (such as /24) from `adb shell ip -br addr`, but no addresses. The README ("Networks") and the spec
+      ("Where it answers") call this untried: update them with the result. The same with the address of Linux's gateway
+      (`ip route`), which must fail too.
 - [ ] If the app lists an address in brackets (IPv6), log in on it: `https://[…]:8443`. The app binds only the IPv4 wildcard, so
       if the page does not load, the app must stop listing these addresses or bind IPv6 too.
 - [ ] Over Wi-Fi the desktop still appears, with mobile data on too, and also on a Wi-Fi without internet access.

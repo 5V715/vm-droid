@@ -185,8 +185,12 @@ Text only, up to 1 MiB.
   recognises them by the names of the phone's network interfaces, lists only their addresses, and offers
   only those for the stream. The port itself is open on every interface, but a connection to the phone's
   address on mobile data, on a VPN or on the VM's own network is closed before anything is read from it.
-  Whoever is on a local network with the phone gets the login page, and still needs the code. So may a
-  program in Linux that uses the phone's Wi-Fi address; this is not checked yet.
+  So is a connection to a local address, such as the phone's Wi-Fi address, if it comes from the VM's own
+  network, a VPN's or mobile data's. That is to keep programs in Linux from the login page; it is not tried on a
+  phone yet. If such a network uses the same addresses as the Wi-Fi, the app cannot tell them apart and answers.
+  It also answers a caller from a network that the phone is not in itself, for example behind a router or
+  further away in a VPN. Whoever is on a local network with the phone gets the login page, and still needs the
+  code.
 - **VPN on the phone:** you cannot log in over it. Whether the stream works over Wi-Fi while a VPN is on is
   not tried. The [phone checklist](docs/phone-checklist.md) has the check.
 - The phone also announces the server with mDNS as the service `vm-droid` (`_https._tcp`). That does
@@ -292,8 +296,9 @@ machine. Install only APKs that you built or got from this repository's builds.
 - Linux has no hardware video decoding, so video in Linux uses the CPU.
 - The mouse pointer is drawn by Linux, so it trails your hand by the delay of the stream. Drawing it in
   the browser would need a patched compositor library.
-- The server holds at most 64 connections in total. One device on the network, or a program in Linux,
-  could use them all up and keep **new** connections out. Existing ones are not affected.
+- The server holds at most 64 connections in total. One device on the network could use them all
+  up and keep **new** connections out. So could a program in Linux, if the app does not recognise where it
+  calls from, see [Networks](#networks). Existing ones are not affected.
 - The app relies on Android internals, so a system update can break it.
 - Battery use and heat are not measured.
 
@@ -307,6 +312,7 @@ machine. Install only APKs that you built or got from this repository's builds.
 - the phone's hotspot;
 - logging in on an IPv6 address that the app lists;
 - that the phone's mobile data and VPN addresses really do not answer;
+- that programs in Linux do not reach the login page;
 - Wi-Fi and USB tethering at the same time;
 - the picture over USB tethering, after a fix for it;
 - sound, with picture and sound sent as separate streams;

@@ -14,8 +14,15 @@ class LocalNetwork(private val read: () -> List<Addresses.Interface>? = Addresse
     /** What the phone has now. Null, and nothing changes, if it cannot be read just then. */
     fun refresh(): List<Addresses.Interface>? = read()?.also { interfaces = it }
 
-    /** Whether the server answers a connection that came in on [address], one of this phone. */
-    fun serves(address: InetAddress): Boolean = Addresses.isLocal(address, interfaces)
+    /**
+     * Whether the server answers a connection to [here], an address of this phone, from [caller]. Null if it is
+     * not known who calls: then only [here] decides.
+     */
+    fun serves(here: InetAddress, caller: InetAddress?): Boolean {
+        // Read once, so that both rules see the same.
+        val now = interfaces
+        return Addresses.isLocal(here, now) && (caller == null || !Addresses.isFromElsewhere(caller, now))
+    }
 
     /** Whether the browser may get [address], one of this phone as text without brackets. */
     fun isLocal(address: String): Boolean = Addresses.isLocal(address, interfaces)
@@ -33,8 +40,27 @@ class LocalNetwork(private val read: () -> List<Addresses.Interface>? = Addresse
  * given here; ask again to follow it.
  */
 object Addresses {
-    /** What [usable] needs of a [NetworkInterface], which tests cannot make. */
-    class Interface(val name: String, val isUp: Boolean, val isLoopback: Boolean, val addresses: List<InetAddress>)
+    /** What is needed of a [NetworkInterface], which tests cannot make. */
+    class Interface(
+        val name: String, val isUp: Boolean, val isLoopback: Boolean, val addresses: List<InetAddress>,
+        /** The networks it leads to. Empty if the system does not say. */
+        val subnets: List<Subnet> = emptyList(),
+        /** The number that is the scope of link-local IPv6 addresses. 0 if it is not known. */
+        val index: Int = 0,
+    )
+
+    /**
+     * The addresses that share their first [prefix] bits with [address]. None if [prefix] is not possible, and also
+     * with 0, which would be every address and is what a system may say that does not know.
+     */
+    class Subnet(private val address: InetAddress, private val prefix: Int) {
+        operator fun contains(other: InetAddress): Boolean {
+            val ours = address.address
+            val theirs = other.address
+            if (ours.size != theirs.size || prefix !in 1..8 * ours.size) return false
+            return (0 until prefix).all { bit -> (ours[bit / 8].toInt() xor theirs[bit / 8].toInt()) and (0x80 shr bit % 8) == 0 }
+        }
+    }
 
     /**
      * What an address is of, by how its interface's name begins. A phone's hotspot can also be on a `wlan`
@@ -78,6 +104,27 @@ object Addresses {
     /** The same for an address as text, without brackets. Never looks up a name. */
     fun isLocal(address: String, interfaces: List<Interface>): Boolean =
         inUrl(address).let { wanted -> isLocal(interfaces) { host(it) == wanted } }
+
+    /**
+     * Whether [caller], who calls a local address of this phone, comes from a network of the phone that is not local:
+     * Linux in the VM, for example, can call the phone's Wi-Fi address.
+     *
+     * If the caller's address is in a local network too, that one wins. The VM or a VPN may happen to use the same
+     * addresses as the Wi-Fi, and that must never lock a real browser out.
+     *
+     * Unlike [isLocal] this lets through what it cannot tell: an interface whose subnets are not known refuses
+     * nobody, and neither is a caller refused whose address is in no network of the phone. The called address was
+     * judged before, and the login comes after.
+     */
+    fun isFromElsewhere(caller: InetAddress, interfaces: List<Interface>): Boolean {
+        if (isLinkLocalIpv6(caller)) {
+            // Every interface has this network. The scope says on which one the call came in.
+            val scope = (caller as Inet6Address).scopeId
+            return scope != 0 && interfaces.any { it.index == scope && !it.isLocal }
+        }
+        val owners = interfaces.filter { owner -> owner.subnets.any { caller in it } }
+        return owners.isNotEmpty() && owners.none { it.isLocal }
+    }
 
     private fun isLocal(interfaces: List<Interface>, wanted: (InetAddress) -> Boolean): Boolean {
         val owners = interfaces.filter { it.addresses.any(wanted) }
@@ -129,7 +176,11 @@ object Addresses {
 
     /** Null for an interface that went away while being read. */
     private fun read(source: NetworkInterface): Interface? = try {
-        Interface(source.name, source.isUp, source.isLoopback, source.inetAddresses.toList())
+        Interface(
+            source.name, source.isUp, source.isLoopback, source.inetAddresses.toList(),
+            source.interfaceAddresses.orEmpty().mapNotNull { entry -> entry?.address?.let { Subnet(it, entry.networkPrefixLength.toInt()) } },
+            source.index,
+        )
     } catch (e: SocketException) {
         null
     }

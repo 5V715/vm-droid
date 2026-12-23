@@ -81,6 +81,10 @@ class AddressesTest {
         val real: List<NetworkInterface> = NetworkInterface.getNetworkInterfaces().toList()
         val shown = Addresses.usable(Addresses.read(real))
         assertEquals(emptyList<String>(), shown.filter { it.startsWith("127.") || it.startsWith("[fe80") })
+        val loopback = Addresses.read(real).single { it.isLoopback }
+        assertTrue(loopback.subnets.any { InetAddress.getByName("127.9.9.9") in it })
+        assertTrue(loopback.subnets.none { InetAddress.getByName("128.0.0.1") in it })
+        assertEquals(real.single { it.isLoopback }.index, loopback.index)
     }
 
     @Test
@@ -165,16 +169,121 @@ class AddressesTest {
         var now: List<Addresses.Interface>? = listOf(network("wlan0", "192.168.1.5"))
         val network = LocalNetwork { now }
         val wifi = InetAddress.getByName("192.168.1.5")
-        assertFalse("nothing is served before the first look", network.serves(wifi))
+        assertFalse("nothing is served before the first look", network.serves(wifi, null))
         network.refresh()
-        assertTrue(network.serves(wifi))
+        assertTrue(network.serves(wifi, null))
         now = null
         assertNull(network.refresh())
-        assertTrue("a failed look changes nothing", network.serves(wifi))
+        assertTrue("a failed look changes nothing", network.serves(wifi, null))
         now = listOf(network("ap0", "192.168.43.1"))
         network.refresh()
-        assertFalse(network.serves(wifi))
-        assertTrue(network.serves(InetAddress.getByName("192.168.43.1")))
+        assertFalse(network.serves(wifi, null))
+        assertTrue(network.serves(InetAddress.getByName("192.168.43.1"), null))
+    }
+
+    /** As [network], of addresses with their prefix, such as `192.168.1.5/24`. */
+    private fun subnets(name: String, index: Int, vararg addresses: String, up: Boolean = true): Addresses.Interface {
+        val parts = addresses.map { it.split('/') }
+        return Addresses.Interface(
+            name, up, isLoopback = false, parts.map { InetAddress.getByName(it[0]) },
+            parts.map { Addresses.Subnet(InetAddress.getByName(it[0]), it[1].toInt()) }, index,
+        )
+    }
+
+    private val wifi = subnets("wlan0", 10, "192.168.1.5/24", "fd00:1::5/64", "2001:db8:1::5/64", "fe80::5/64")
+    private val tap = subnets("avf_tap_fixed", 20, "192.168.0.1/24", "fd00:2::1/64", "fe80::1/64")
+    private val vpn = subnets("tun0", 21, "10.8.0.2/16", "fd00:3::2/48")
+    private val mobile = subnets("rmnet_data0", 22, "10.1.2.3/30", "2001:db8:9::9/64", "fe80::9/64")
+
+    private fun answers(caller: InetAddress, interfaces: List<Addresses.Interface>, here: String = "192.168.1.5") =
+        LocalNetwork { interfaces }.also { it.refresh() }.serves(InetAddress.getByName(here), caller)
+
+    private fun answers(caller: String, vararg interfaces: Addresses.Interface) =
+        answers(InetAddress.getByName(caller), interfaces.toList())
+
+    /** With the scope that the system gives the address of such a caller: the interface it came in on. */
+    private fun linkLocal(scope: Int) = java.net.Inet6Address.getByAddress(null, InetAddress.getByName("fe80::77").address, scope)
+
+    @Test
+    fun aCallerFromAnotherNetworkOfThePhoneIsRefusedOnALocalAddressToo() {
+        for (guest in listOf("192.168.0.1", "192.168.0.2", "192.168.0.255", "fd00:2::77")) {
+            assertFalse(guest, answers(guest, wifi, tap, vpn, mobile))
+            assertTrue("$guest without the VM", answers(guest, wifi, vpn, mobile))
+        }
+        for (peer in listOf("10.8.0.1", "10.8.255.9", "fd00:3:0:ffff::1")) assertFalse(peer, answers(peer, wifi, tap, vpn, mobile))
+        for (provider in listOf("10.1.2.1", "2001:db8:9::1")) assertFalse(provider, answers(provider, wifi, tap, vpn, mobile))
+    }
+
+    @Test
+    fun aCallerFromTheLocalNetworkIsAnswered() {
+        for (browser in listOf("192.168.1.77", "192.168.1.5", "fd00:1::77", "2001:db8:1::77")) {
+            assertTrue(browser, answers(browser, wifi, tap, vpn, mobile))
+        }
+    }
+
+    @Test
+    fun aCallerFromANetworkThatThePhoneDoesNotKnowIsAnswered() {
+        for (routed in listOf("192.168.2.1", "10.9.0.1", "203.0.113.7", "10.1.2.4", "fd00:4::1", "2001:db8:a::1")) {
+            assertTrue(routed, answers(routed, wifi, tap, vpn, mobile))
+        }
+    }
+
+    @Test
+    fun theCallersNetworkDoesNotReplaceTheCalledAddress() {
+        val browser = InetAddress.getByName("192.168.1.77")
+        for (other in listOf("192.168.0.1", "10.8.0.2", "10.1.2.3", "192.168.1.9")) {
+            assertFalse(other, answers(browser, listOf(wifi, tap, vpn, mobile), here = other))
+        }
+    }
+
+    /** A real browser is never locked out because two networks use the same addresses. */
+    @Test
+    fun whereNetworksOverlapTheLocalOneWins() {
+        val sameAsWifi = subnets("avf_tap_fixed", 20, "192.168.1.1/24", "fd00:1::1/64")
+        for (browser in listOf("192.168.1.77", "fd00:1::77")) assertTrue(browser, answers(browser, wifi, sameAsWifi))
+        val everything = subnets("tun0", 21, "192.168.0.1/16")
+        assertTrue(answers("192.168.1.77", everything, wifi))
+        assertFalse(answers("192.168.2.77", everything, wifi))
+        // The hotspot hands out addresses from the mobile network's IPv6 prefix.
+        val hotspot = subnets("ap0", 11, "192.168.43.1/24", "2001:db8:9::1/64")
+        assertTrue(answers("2001:db8:9::77", wifi, hotspot, mobile))
+        // One that is down is no local network.
+        assertFalse(answers("192.168.0.2", wifi, tap, subnets("usb0", 12, "192.168.0.9/24", up = false)))
+    }
+
+    /** Every interface has the same link-local network, so only the scope tells them apart. */
+    @Test
+    fun aLinkLocalCallerIsJudgedByItsInterface() {
+        val phone = listOf(wifi, tap, mobile)
+        assertTrue(answers(linkLocal(10), phone))
+        assertFalse(answers(linkLocal(20), phone))
+        assertFalse(answers(linkLocal(22), phone))
+        assertTrue("an interface that is not known", answers(linkLocal(99), phone))
+        assertTrue("no scope", answers(linkLocal(0), phone))
+        assertTrue("an interface without a number", answers(linkLocal(0), listOf(wifi, network("tun0", "fe80::1"))))
+    }
+
+    @Test
+    fun anInterfaceWithoutPrefixesRefusesNobody() {
+        assertTrue(answers("192.168.0.2", wifi, network("avf_tap_fixed", "192.168.0.1")))
+        assertTrue("0 would be everybody", answers("203.0.113.7", wifi, subnets("tun0", 21, "10.8.0.2/0", "fd00:3::2/0")))
+        assertFalse("the first rule still counts", answers("192.168.0.2", network("wlan1", "192.168.1.9"), tap))
+    }
+
+    @Test
+    fun aSubnetComparesWholeBits() {
+        fun inside(subnet: String, address: String) =
+            InetAddress.getByName(address) in subnet.split('/').let { Addresses.Subnet(InetAddress.getByName(it[0]), it[1].toInt()) }
+        assertTrue(inside("10.1.2.3/30", "10.1.2.0"))
+        assertFalse(inside("10.1.2.3/30", "10.1.2.4"))
+        assertTrue(inside("172.16.0.1/12", "172.31.255.255"))
+        assertFalse(inside("172.16.0.1/12", "172.32.0.0"))
+        assertTrue(inside("10.8.0.2/32", "10.8.0.2"))
+        assertFalse(inside("10.8.0.2/32", "10.8.0.3"))
+        assertTrue(inside("2001:db8::1/33", "2001:db8:7fff::1"))
+        assertFalse(inside("2001:db8::1/33", "2001:db8:8000::1"))
+        assertFalse("another family", inside("10.8.0.2/8", "a08::1"))
+        for (nonsense in listOf("-1", "0", "33", "128")) assertFalse(nonsense, inside("10.8.0.2/$nonsense", "10.8.0.2"))
     }
 
     @Test

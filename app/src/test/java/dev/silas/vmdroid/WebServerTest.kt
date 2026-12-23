@@ -95,7 +95,7 @@ class WebServerTest {
         ".hidden" to byteArrayOf(3),
     )
     private val certificate by lazy { Certificate.loadOrCreate(File(folder.root, "web.p12"), "pw".toCharArray()) }
-    private val server by lazy { WebServer(certificate, codes, sessions, files::get, signalling, { true }, log::put) }
+    private val server by lazy { WebServer(certificate, codes, sessions, files::get, signalling, { _, _ -> true }, log::put) }
 
     private val code get() = codes.current.value.code
 
@@ -304,7 +304,7 @@ class WebServerTest {
 
             override fun onClose() = error("secret close")
         }
-        val server = WebServer(certificate, codes, sessions, files::get, throwing, { true }, log::put)
+        val server = WebServer(certificate, codes, sessions, files::get, throwing, { _, _ -> true }, log::put)
         testApplication {
             application { server.install(this) }
             val client = createClient { install(WebSockets) }
@@ -367,7 +367,7 @@ class WebServerTest {
     }
 
     private fun limited(
-        readTimeout: Duration = 30.seconds, maxConnections: Int = 64, serves: (InetAddress) -> Boolean = { true },
+        readTimeout: Duration = 30.seconds, maxConnections: Int = 64, serves: (InetAddress, InetAddress?) -> Boolean = { _, _ -> true },
     ) = WebServer(certificate, codes, sessions, files::get, signalling, serves, log::put, readTimeout, maxConnections)
 
     private fun connect(
@@ -687,7 +687,7 @@ class WebServerTest {
     @Test
     fun aConnectionToAnAddressThatIsNotLocalIsClosedBeforeTls() {
         val asked = LinkedBlockingQueue<String>()
-        val server = limited(maxConnections = 1, serves = { asked.put(it.hostAddress!!); it.hostAddress == "127.0.0.1" })
+        val server = limited(maxConnections = 1, serves = { here, _ -> asked.put(here.hostAddress!!); here.hostAddress == "127.0.0.1" })
         started(server) { port ->
             repeat(3) {
                 Socket("127.0.0.2", port).use { socket ->
@@ -704,6 +704,26 @@ class WebServerTest {
                     socket.soTimeout = 10_000
                     readToEnd(socket.getInputStream())
                 }
+                assertEquals(1, server.connections)
+                allowed.outputStream.write(get("/").toByteArray())
+                assertTrue(allowed.inputStream.head().startsWith("HTTP/1.1 200"))
+            }
+            assertTrue("the log names no address", log.none { "127." in it })
+        }
+    }
+
+    @Test
+    fun aCallerThatIsNotServedIsCutOffBeforeTlsAndNotLogged() {
+        val server = limited(maxConnections = 1, serves = { _, caller -> caller?.hostAddress == "127.0.0.1" })
+        started(server) { port ->
+            fun refused() = Socket(InetAddress.getByName("127.0.0.1"), port, InetAddress.getByName("127.0.0.3"), 0).use { socket ->
+                socket.soTimeout = 10_000
+                readToEnd(socket.getInputStream())
+            }
+            repeat(3) { refused() }
+            assertEquals(0, server.connections)
+            connect(port).use { allowed ->
+                refused()
                 assertEquals(1, server.connections)
                 allowed.outputStream.write(get("/").toByteArray())
                 assertTrue(allowed.inputStream.head().startsWith("HTTP/1.1 200"))

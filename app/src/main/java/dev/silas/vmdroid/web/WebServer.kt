@@ -68,8 +68,9 @@ import kotlin.time.Duration.Companion.seconds
  * the page and the WebRTC peer find each other. Whoever is on the same network can reach it, so
  * everything a request carries is untrusted.
  *
- * The socket is open on every interface, also on mobile data, a VPN and the VM's own network. A connection
- * whose address on this phone [serves] refuses is closed before TLS begins.
+ * The socket is open on every interface, also on mobile data, a VPN and the VM's own network. [serves] gets a
+ * connection's address on this phone and its caller's, if that is known. If it refuses them, the connection is
+ * closed before TLS begins, and nothing about it is logged.
  *
  * [assets] returns the page's file of that name, or null. [log] gets messages without secrets: no
  * code, token or request content.
@@ -83,7 +84,7 @@ class WebServer(
     private val sessions: Sessions,
     private val assets: (String) -> ByteArray?,
     private val signalling: Signalling,
-    private val serves: (InetAddress) -> Boolean,
+    private val serves: (here: InetAddress, caller: InetAddress?) -> Boolean,
     private val log: (String) -> Unit,
     private val readTimeout: Duration = 30.seconds,
     private val maxConnections: Int = 64,
@@ -177,8 +178,8 @@ class WebServer(
         val channel = pipeline.channel()
         // First of all, so that such a connection reaches no parser and takes no place from the others.
         val here = (channel.localAddress() as? InetSocketAddress)?.address
-        if (here == null || !serves(here)) return drop(channel)
         val address = channel.remoteAddress() as? InetSocketAddress
+        if (here == null || !serves(here, address?.address)) return drop(channel)
         val key = address?.let { it.address.hostAddress!! to it.port }
         channel.closeFuture().addListener {
             accepted.decrementAndGet()
