@@ -305,6 +305,16 @@ the Android SDK tools on GitHub's machine. Install only APKs that you built or g
 - The app relies on Android internals, so a system update can break it.
 - Battery use and heat are not measured.
 
+**Seen on a phone** (Pixel 9a, Android 17, with the signed, non-debuggable build of commit 6b47c33 and image 28):
+
+- that build starts and runs the VM;
+- sound;
+- the clipboard;
+- the microphone: recorded in Linux and played back, with nothing audible from the phone's speaker;
+- a shutdown from the app and a power-off from inside Linux are noticed;
+- Android accepts the audio link's bounded writer: the Log has no "refuses to wait" line;
+- only the Wi-Fi address is offered for the stream.
+
 **Not proven on a phone yet:**
 
 - unlocking with the recovery key;
@@ -314,15 +324,16 @@ the Android SDK tools on GitHub's machine. Install only APKs that you built or g
 - the shared folder;
 - the phone's hotspot;
 - logging in on an IPv6 address that the app lists;
-- that the phone's mobile data and VPN addresses really do not answer;
-- that programs in Linux do not reach the login page;
+- that the phone's mobile data address really does not answer;
+- anything with a VPN on the phone;
+- that programs in Linux do not reach the login page, for example with `curl`;
+- the stream over Wi-Fi without internet access while mobile data is on;
 - Wi-Fi and USB tethering at the same time;
 - the picture over USB tethering, after a fix for it;
-- sound, with picture and sound sent as separate streams;
-- the clipboard;
-- the microphone, including that the phone opens no audio output for it;
+- that the phone opens no audio output for the microphone (`adb shell dumpsys media.audio_flinger` lists no output
+  track);
 - that sound and microphone recover when Linux hangs for a while;
-- shutting down and restarting from inside Linux;
+- restarting from inside Linux;
 - real encode times.
 
 ## Known issues
@@ -331,13 +342,14 @@ the Android SDK tools on GitHub's machine. Install only APKs that you built or g
   the VM's process did not exit, and the app waited 30 seconds before it turned the VM off. Now the app
   takes the kernel's last line on the console ("reboot: Power down", "Restarting system" or "System halted")
   as the end, gives the process 2 seconds to exit and then ends it. By then Linux has written everything
-  to its disk. This is not tried on a phone yet. Any program in Linux can print such a line too; the only
+  to its disk. On the Pixel 9a, a power-off from inside Linux is noticed now. Any program in Linux can print such a line too; the only
   effect is that this VM ends. A Linux that hangs before that line still gets 30 seconds.
   Why the process does not exit is not known.
 
 ## If it doesn't work
 
-Open **Log** and tap **Copy log**. It has the phone's model and Android build, Linux's boot and console
+Open **Log** and tap **Copy log**. From the first Start on, its first line names the app's version, commit
+and build type. It has the phone's model and Android build, Linux's boot and console
 output, the VM monitor's messages from Android, the certificate fingerprint, and the names of the
 phone's network interfaces.
 

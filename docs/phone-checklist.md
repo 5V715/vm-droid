@@ -16,6 +16,7 @@ browser on the same Wi-Fi.
        Android's settings; back in the app the explanation is gone. (Skip this if there is a fingerprint already.)
 4. [ ] "Import image", choose `vm-droid-guest.zip`. The size counts up, then "Linux image" has a check mark and Start works.
         Log has the zip's SHA-256, the same as `sha256sum vm-droid-guest.zip` on the computer.
+        From the first Start on, the Log's first line names the build, such as `VM Droid 0.1.0 (6b47c33), release`.
 5. [ ] Look through Settings: graphics, memory, keyboard layout, largest picture, disk size, shared folder (off).
 6. [ ] Tap Start. Android asks once about notifications, then "Unlock Linux" asks for the fingerprint.
 7. [ ] The recovery key shows: 8 groups of 4, and a line that an earlier one no longer works. A screenshot is refused, and the list of recent apps shows no picture of it.
@@ -162,9 +163,11 @@ browser on the same Wi-Fi.
 - [ ] The pointer follows the mouse the same or better than before, also in fast circles, and clicks, double clicks and drags land where
       the pointer is. The same with Lock pointer: a movement and its way back end in the same place.
 - [ ] Sound still plays, and is not noticeably out of sync with the picture (expect up to about 50 ms), also after ten minutes.
-- [ ] Microphone: start `arecord -f cd -d 5 test.wav` in Linux. The toolbar says "A program in Linux is listening for a microphone";
-      the browser has not asked for anything. Click Microphone, allow it, record again and play the file: it is the computer's
-      microphone, at the right pitch and speed, without gaps. After the recording the hint goes away. Also try a web call in Chromium.
+- [ ] Microphone: start `parecord test.wav` in Linux (it records from the default input, "Phone-microphone") and stop it
+      with Ctrl+C after a few seconds. While it records, the toolbar says "A program in Linux is listening for a
+      microphone"; the browser has not asked for anything. Click Microphone, allow it, record again and play the file with
+      `paplay test.wav`: it is the computer's microphone, at the right pitch and speed, without gaps. After the recording
+      the hint goes away. Also try a web call in Chromium.
 - [ ] The browser shows its recording indicator only while Microphone is on. It goes off with the button, when the connection drops, and
       after the tab was hidden for a minute.
 - [ ] While the microphone is on, nothing of it is heard from the phone's speaker, also with the phone's volume turned up, the phone
@@ -175,7 +178,7 @@ browser on the same Wi-Fi.
       Microphone point of the spec.
 - [ ] Sound returns, and the Log shows no growing number of repeated lines: after Linux was shut down and started again several
       times, and after `sudo pkill -STOP -f glassvm_agent` in Linux for a minute, followed by `sudo pkill -CONT -f glassvm_agent`.
-      Do the second once with the microphone off and once while it is on and `arecord` runs. (After five lost connections in one
+      Do the second once with the microphone off and once while it is on and `parecord` runs. (After five lost connections in one
       run of the VM the Log says that further lines of this kind are left out. That is meant to be so.)
 - [ ] After the microphone was used, the Log does not say "Android refuses to wait for it". If it does, a Linux that hangs can
       leave one waiting thread per reconnect until the VM ends.
