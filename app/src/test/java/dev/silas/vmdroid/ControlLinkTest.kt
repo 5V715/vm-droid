@@ -51,9 +51,17 @@ class ControlLinkTest {
     private val lines = GuestLines(log::add) { time }
     private var link = boot()
 
+    /** Whether the owner of the link logs each connection, as the app does. */
+    @Volatile
+    private var saysMore = false
+
     private fun boot() = ControlLink(
         connect = { guests.poll() ?: throw IOException("nobody there") },
-        onGuest = { greeted.put(listOf(it)) }, log = log::add, lines = lines, onClipboard = clipboard::put,
+        onGuest = {
+            if (it != null && saysMore) lines.up(listOf("Linux is up", "The Linux image is older"))
+            greeted.put(listOf(it))
+        },
+        log = log::add, lines = lines, onClipboard = clipboard::put,
     )
 
     @After
@@ -231,6 +239,42 @@ class ControlLinkTest {
         second.say(Protocol.ERROR, "again")
         second.settle()
         assertEquals("Linux: again", errors().drop(11).single())
+    }
+
+    /** What the app shows still follows each of the connections. */
+    @Test
+    fun aGuestThatKeepsReconnectingDoesNotFillTheLog() {
+        fun tooLong(guest: Guest) {
+            guest.say(Protocol.GUEST_CLIPBOARD, ByteArray(Protocol.CLIPBOARD_LIMIT + 1) { 97 })
+            guest.settle()
+        }
+        val round = listOf(
+            "Linux is up", "The Linux image is older", "Dropped from Linux: a clipboard text that is too long or not UTF-8",
+            "guest connection lost: the guest closed it",
+        )
+        val expected = List(5) { round }.flatten() + "Linux keeps reconnecting; further lines of this kind are left out"
+        saysMore = true
+        repeat(4) {
+            // Two connections in each boot.
+            val first = connected()
+            tooLong(first)
+            first.cancel()
+            assertNull(greeting())
+            val second = guest()
+            second.say(Protocol.HELLO, hello())
+            assertEquals("llvmpipe", greeting()?.renderer)
+            tooLong(second)
+            second.cancel()
+            assertNull(greeting())
+            link.close()
+            link = boot()
+        }
+        assertEquals(expected, log)
+        connected().run {
+            say(Protocol.ERROR, "has a limit of its own")
+            settle()
+        }
+        assertEquals(expected + "Linux: has a limit of its own", log)
     }
 
     @Test

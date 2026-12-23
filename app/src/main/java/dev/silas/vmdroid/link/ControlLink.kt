@@ -107,7 +107,7 @@ class ControlLink(
                 break
             } catch (e: Exception) {
                 // Expected every time until the guest has booted, so only a lost link is logged.
-                if (connected) log("guest connection lost: ${if (e is IOException) e.message else e.javaClass.simpleName}")
+                if (connected) lines.lost(if (e is IOException) e.message else e.javaClass.simpleName)
             }
             if (connected) {
                 connected = false
@@ -158,7 +158,7 @@ class ControlLink(
                                 onClipboard(text)
                             } else if (!dropLogged) {
                                 dropLogged = true
-                                log("Dropped from Linux: a clipboard text that is too long or not UTF-8")
+                                lines.dropped("a clipboard text that is too long or not UTF-8")
                             }
                         }
                     }

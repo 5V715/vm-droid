@@ -12,6 +12,9 @@ class GuestLines(
     private var since = 0L
     private var count = 0
 
+    /** How many connections were lost. From [MAX_LOST] on, nothing more is said about connections until the run ends. */
+    private var lost = 0
+
     /** Linux's own error message: one short line, and only some in a minute. */
     @Synchronized
     fun error(payload: ByteArray) {
@@ -23,7 +26,28 @@ class GuestLines(
         log("Linux: ${plainLine(payload.decodeToString(endIndex = minOf(payload.size, MAX_BYTES)), MAX_LENGTH)}")
     }
 
+    /** Linux answers, on a new connection. [about] is what there is to say of it. */
+    @Synchronized
+    fun up(about: List<String>) {
+        if (lost < MAX_LOST) about.forEach(log)
+    }
+
+    /** A connection that was [up] is gone. */
+    @Synchronized
+    fun lost(reason: String?) {
+        if (lost >= MAX_LOST) return
+        log("guest connection lost: $reason")
+        if (++lost == MAX_LOST) log("Linux keeps reconnecting; further lines of this kind are left out")
+    }
+
+    /** Something that Linux sent was not taken. */
+    @Synchronized
+    fun dropped(what: String) {
+        if (lost < MAX_LOST) log("Dropped from Linux: $what")
+    }
+
     private companion object {
+        const val MAX_LOST = 5
         const val WINDOW_MS = 60_000L
         const val MAX_LINES = 10
         const val MAX_LENGTH = 500

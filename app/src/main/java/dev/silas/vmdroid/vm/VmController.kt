@@ -194,11 +194,14 @@ class VmController(
                     if (guestInfo.get() == null) answeredAt.set(System.nanoTime())
                     guestInfo.compareAndSet(null, guest)
                     if (!rejected()) displayMode?.let(::sendDisplayMode)
-                    log("Linux is up, renderer: ${guest.renderer}, version ${guest.version}, image ${guest.image ?: "unknown"}")
-                    if (guest.isOld) log("The Linux image is older than the app. Import the one that came with it.")
-                    if (guest.hasOlderImage) {
-                        log("This Linux image is older than the installed system. Import the newer image again.")
-                    }
+                    lines.up(
+                        listOfNotNull(
+                            "Linux is up, renderer: ${guest.renderer}, version ${guest.version}, image ${guest.image ?: "unknown"}",
+                            "The Linux image is older than the app. Import the one that came with it.".takeIf { guest.isOld },
+                            "This Linux image is older than the installed system. Import the newer image again."
+                                .takeIf { guest.hasOlderImage },
+                        ),
+                    )
                     clipboard.linuxConnected(usable = !rejected())
                 }
                 mutableState.update {
