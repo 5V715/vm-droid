@@ -333,7 +333,8 @@ guess is that Android slows the VM while the phone's screen is off. It is not sh
   while Linux runs, with the VM's settings disabled). With the setting on, a browser connected and the activity in
   front, the app's window has `FLAG_KEEP_SCREEN_ON`, brightness 0.01 and a black surface over everything, for the
   OLED panel. A touch or key brings normal brightness and the app back until 10 seconds after the last one; a gesture,
-  key press or Back that comes on the black surface reaches nothing under it. The system's brightness setting is not
+  key press or Back that comes on the black surface reaches nothing under it. Volume, media and headset keys are the
+  exception: they wake it and reach Android too. The system's brightness setting is not
   touched. The phone does not lock meanwhile, and the app says so: the setting's line is "Android may run Linux faster
   while the phone's screen is on. The screen is black and at its lowest brightness. The phone does not lock meanwhile.
   Uses more battery.", the black surface "Screen kept on. The phone is not locked. Touch to show VM Droid.", the

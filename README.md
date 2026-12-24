@@ -227,7 +227,7 @@ Change them while Linux is off. Only *Keep the screen on* can also be changed wh
   not lock meanwhile. Uses more battery." The black screen reads "Screen kept on. The phone is not locked. Touch to
   show VM Droid.", and the running screen "The screen stays on while a browser is connected. The phone does not lock
   meanwhile." So **anyone who picks the phone up can use it**. A touch or a key press shows the app again at normal
-  brightness, until 10 seconds after the last one; the one that wakes it does nothing else, also if it is Back. When another app is in front, the notification says
+  brightness, until 10 seconds after the last one; the one that wakes it does nothing else, also if it is Back. Volume, media and headset keys are the exception: they wake the screen and also act as usual. When another app is in front, the notification says
   "Open VM Droid to keep the screen on". The idea is that Android slows the VM while the screen is off. **It is not
   proven on a phone** that the screen changes how fast Linux runs. The Log's `Phone screen: on` / `Phone screen: off`
   lines, which come with the setting off too, are there to find out.

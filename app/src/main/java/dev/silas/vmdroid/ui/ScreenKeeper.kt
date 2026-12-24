@@ -1,5 +1,7 @@
 package dev.silas.vmdroid.ui
 
+import android.view.KeyEvent
+
 /**
  * What the app's window does with the phone's screen. [keptOn] keeps it on, [dimmed] sets the lowest brightness, and
  * [black] covers the app with a black surface, which costs an OLED panel least.
@@ -17,12 +19,26 @@ fun screenMode(keepOn: Boolean, browserConnected: Boolean, inFront: Boolean, tou
 }
 
 /**
+ * Whether a key pressed on the black surface also does what it always does. The volume, media and headset keys act on the
+ * phone's sound, not on anything hidden under the surface.
+ */
+fun actsThroughBlack(keyCode: Int): Boolean = when (keyCode) {
+    KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+    KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
+    KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT,
+    KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+    -> true
+    else -> false
+}
+
+/**
  * Holds what [screenMode] goes by, and calls [show] when the answer changes. Used on the main thread only.
  *
  * [now] is in milliseconds of the clock that [later] waits by. [later] calls [refresh] after that many milliseconds, and
  * forgets what it was asked before.
  *
  * Input that comes while the screen is black only wakes it: what is hidden under the black surface must not get it.
+ * The keys of [actsThroughBlack] are the exception.
  */
 class ScreenKeeper(
     private val now: () -> Long,
@@ -74,7 +90,7 @@ class ScreenKeeper(
     fun key(code: Int, down: Boolean, repeated: Boolean = false): Boolean {
         if (down && !repeated) {
             waking = false
-            if (shown.black) wakingKeys += code else wakingKeys -= code
+            if (shown.black && !actsThroughBlack(code)) wakingKeys += code else wakingKeys -= code
         }
         val onlyWakes = if (down) code in wakingKeys else wakingKeys.remove(code)
         wake()

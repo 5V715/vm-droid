@@ -1,5 +1,6 @@
 package dev.silas.vmdroid
 
+import android.view.KeyEvent
 import dev.silas.vmdroid.ui.ScreenKeeper
 import dev.silas.vmdroid.ui.ScreenMode
 import dev.silas.vmdroid.ui.Wording
@@ -114,6 +115,35 @@ class ScreenKeeperTest {
         assertTrue(keeper.key(ENTER, down = false))
         assertFalse(keeper.key(ENTER, down = true))
         assertFalse(keeper.key(ENTER, down = false))
+    }
+
+    @Test
+    fun `volume, media and headset keys wake the black screen and still reach Android`() {
+        val codes = listOf(
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+        )
+        for (code in codes) {
+            now += 60_000
+            active()
+            keeper.refresh()
+            assertEquals("$code", ScreenMode.DIMMED, shown.last())
+            assertFalse("$code down", keeper.key(code, down = true))
+            assertEquals("$code", ScreenMode.BRIGHT, shown.last())
+            assertFalse("$code held", keeper.key(code, down = true, repeated = true))
+            assertFalse("$code up", keeper.key(code, down = false))
+        }
+    }
+
+    @Test
+    fun `a volume key does not end the wait for a key that only wakes to be let go`() {
+        active()
+        assertTrue(keeper.key(ENTER, down = true))
+        assertFalse(keeper.key(KeyEvent.KEYCODE_VOLUME_UP, down = true))
+        assertFalse(keeper.key(KeyEvent.KEYCODE_VOLUME_UP, down = false))
+        assertTrue(keeper.key(ENTER, down = false))
     }
 
     @Test
