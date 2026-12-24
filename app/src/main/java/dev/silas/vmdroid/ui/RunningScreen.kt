@@ -104,9 +104,7 @@ private fun Browser(activity: MainActivity, endpoint: Endpoint) = Section("Brows
     val session by endpoint.sessions.current.collectAsState()
     val stats by endpoint.stats.collectAsState()
     Text(Wording.browser(session))
-    val settings by activity.vmDroid.settings.current.collectAsState()
-    val inFront by activity.vmDroid.inFront.collectAsState()
-    if (screenMode(settings.keepScreenOn, session?.connected == true, inFront, touchedLately = false) != ScreenMode.SYSTEM) {
+    if (activity.ui.screen.keptOn) {
         Text(Wording.SCREEN_KEPT_ON, style = MaterialTheme.typography.bodySmall)
     }
     stats?.let { Text(Wording.stats(it), style = MaterialTheme.typography.bodySmall) }

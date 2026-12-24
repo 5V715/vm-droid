@@ -1,9 +1,15 @@
 package dev.silas.vmdroid.ui
 
-/** What the app's window does with the phone's screen. */
-enum class ScreenMode { SYSTEM, BRIGHT, DIMMED }
+/**
+ * What the app's window does with the phone's screen. [keptOn] keeps it on, [dimmed] sets the lowest brightness, and
+ * [black] covers the app with a black surface, which costs an OLED panel least.
+ */
+enum class ScreenMode(val keptOn: Boolean, val dimmed: Boolean, val black: Boolean) {
+    SYSTEM(keptOn = false, dimmed = false, black = false),
+    BRIGHT(keptOn = true, dimmed = false, black = false),
+    DIMMED(keptOn = true, dimmed = true, black = true),
+}
 
-/** [BRIGHT][ScreenMode.BRIGHT] and [DIMMED][ScreenMode.DIMMED] keep the screen on. */
 fun screenMode(keepOn: Boolean, browserConnected: Boolean, inFront: Boolean, touchedLately: Boolean): ScreenMode = when {
     !(keepOn && browserConnected && inFront) -> ScreenMode.SYSTEM
     touchedLately -> ScreenMode.BRIGHT
@@ -39,10 +45,17 @@ class ScreenKeeper(
         }
     private var brightUntil = 0L
     private var shown = ScreenMode.SYSTEM
+    private var waking = false
 
-    fun touched() {
+    /**
+     * To be told every touch event; [begins] is true for the first one of a gesture. Returns whether the event is only
+     * to wake the screen: a gesture that starts on the black surface must not reach what is hidden under it.
+     */
+    fun touch(begins: Boolean): Boolean {
+        if (begins) waking = shown.black
         brightUntil = now() + BRIGHT_MS
         refresh()
+        return waking
     }
 
     fun refresh() {
@@ -50,8 +63,7 @@ class ScreenKeeper(
         val mode = screenMode(keepOn, connected, inFront, left > 0)
         if (mode == ScreenMode.BRIGHT) later(left)
         if (mode == shown) return
-        val kept = mode != ScreenMode.SYSTEM
-        if (kept != (shown != ScreenMode.SYSTEM)) log(if (kept) "Screen: kept on (dimmed)" else "Screen: no longer kept on")
+        if (mode.keptOn != shown.keptOn) log(if (mode.keptOn) "Screen: kept on (dimmed)" else "Screen: no longer kept on")
         shown = mode
         show(mode)
     }

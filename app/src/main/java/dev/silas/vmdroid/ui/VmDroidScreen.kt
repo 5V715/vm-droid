@@ -1,7 +1,9 @@
 package dev.silas.vmdroid.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.silas.vmdroid.MainActivity
 import dev.silas.vmdroid.Notice
@@ -50,24 +53,36 @@ fun VmDroidScreen(activity: MainActivity) {
     val step by activity.starter.step.collectAsState()
     MaterialTheme(colorScheme = Colors) {
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding()) {
-                val now = step
-                val page = activity.ui.page
-                when {
-                    now is StartStep.ShowRecoveryKey -> SaveRecoveryKey(
-                        now.key, activity.vmDroid.copiedKey, activity.starter::recoveryKeySaved, activity.starter::leave,
-                    )
-                    now is StartStep.NeedRecoveryKey -> TypeRecoveryKey(
-                        now.reason, activity.starter.typed, activity.ui.fingerprint,
-                        activity::openFingerprintSettings, activity::recover, activity.starter::leave,
-                    )
-                    page == Page.SETTINGS -> Subpage(activity, "Settings") { SettingsScreen(activity) }
-                    page == Page.LOG -> Subpage(activity, "Log") { LogView(activity) }
-                    else -> Home(activity, now)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.safeDrawingPadding()) {
+                    val now = step
+                    val page = activity.ui.page
+                    when {
+                        now is StartStep.ShowRecoveryKey -> SaveRecoveryKey(
+                            now.key, activity.vmDroid.copiedKey, activity.starter::recoveryKeySaved, activity.starter::leave,
+                        )
+                        now is StartStep.NeedRecoveryKey -> TypeRecoveryKey(
+                            now.reason, activity.starter.typed, activity.ui.fingerprint,
+                            activity::openFingerprintSettings, activity::recover, activity.starter::leave,
+                        )
+                        page == Page.SETTINGS -> Subpage(activity, "Settings") { SettingsScreen(activity) }
+                        page == Page.LOG -> Subpage(activity, "Log") { LogView(activity) }
+                        else -> Home(activity, now)
+                    }
                 }
+                if (activity.ui.screen.black) BlackSurface()
             }
         }
     }
+}
+
+/** Covers everything, also what is behind the system bars. */
+@Composable
+private fun BlackSurface() = Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+    Text(
+        Wording.SCREEN_BLACK, Modifier.padding(24.dp), color = Color(0xFF6B6B6B), textAlign = TextAlign.Center,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

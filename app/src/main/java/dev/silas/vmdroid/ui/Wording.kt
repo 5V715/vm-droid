@@ -47,6 +47,9 @@ object Wording {
 
     const val SCREEN_KEPT_ON = "The screen stays on while a browser is connected."
 
+    /** On the black surface, see [ScreenMode]. */
+    const val SCREEN_BLACK = "Screen kept on for speed. Touch to show VM Droid."
+
     /** The text of the notification: the connected [browser], or how to get the screen kept on. */
     fun notification(browser: String?, keepScreenOn: Boolean, inFront: Boolean): String? =
         if (browser != null && keepScreenOn && !inFront) "Open VM Droid to keep the screen on" else browser

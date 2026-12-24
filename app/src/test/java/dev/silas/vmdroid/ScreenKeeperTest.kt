@@ -25,6 +25,21 @@ class ScreenModeTest {
     }
 }
 
+class ScreenBlackTest {
+    @Test
+    fun `the black surface is there only while the screen is kept on and dimmed`() {
+        val both = listOf(false, true)
+        for (setting in both) for (connected in both) for (inFront in both) for (touched in both) {
+            val mode = screenMode(setting, connected, inFront, touched)
+            val active = setting && connected && inFront
+            val inputs = "$setting $connected $inFront $touched"
+            assertEquals(inputs, active && !touched, mode.black)
+            assertEquals(inputs, active && !touched, mode.dimmed)
+            assertEquals(inputs, active, mode.keptOn)
+        }
+    }
+}
+
 class ScreenKeeperTest {
     private var now = 1_000L
     private var again: Long? = null
@@ -49,10 +64,42 @@ class ScreenKeeperTest {
     fun `nothing is shown or said while the screen is left alone`() {
         keeper.keepOn = true
         keeper.inFront = true
-        keeper.touched()
+        keeper.touch(begins = true)
         keeper.refresh()
         assertEquals(emptyList<ScreenMode>(), shown)
         assertEquals(emptyList<String>(), lines)
+    }
+
+    @Test
+    fun `a touch on the black screen is only for waking it, the next one reaches the app`() {
+        active()
+        assertTrue(keeper.touch(begins = true))
+        assertEquals(ScreenMode.BRIGHT, shown.last())
+        // The rest of that gesture too.
+        assertTrue(keeper.touch(begins = false))
+        assertFalse(keeper.touch(begins = true))
+        assertFalse(keeper.touch(begins = false))
+    }
+
+    @Test
+    fun `touches reach the app while the screen is left alone`() {
+        assertFalse(keeper.touch(begins = true))
+        assertFalse(keeper.touch(begins = false))
+    }
+
+    @Test
+    fun `a gesture that goes on keeps the screen bright, and dimming in its middle does not take it away`() {
+        active()
+        keeper.touch(begins = true)
+        keeper.touch(begins = true)
+        now += 9_000
+        keeper.touch(begins = false)
+        now += 9_000
+        keeper.refresh()
+        assertEquals(ScreenMode.BRIGHT, shown.last())
+        wake()
+        assertEquals(ScreenMode.DIMMED, shown.last())
+        assertFalse(keeper.touch(begins = false))
     }
 
     @Test
@@ -76,7 +123,7 @@ class ScreenKeeperTest {
     @Test
     fun `a touch gives normal brightness for 10 seconds`() {
         active()
-        keeper.touched()
+        keeper.touch(begins = true)
         assertEquals(ScreenMode.BRIGHT, shown.last())
         assertEquals(10_000L, again)
         wake()
@@ -88,9 +135,9 @@ class ScreenKeeperTest {
     @Test
     fun `the 10 seconds count from the last touch`() {
         active()
-        keeper.touched()
+        keeper.touch(begins = true)
         now += 6_000
-        keeper.touched()
+        keeper.touch(begins = true)
         now += 4_000
         keeper.refresh()
         assertEquals(ScreenMode.BRIGHT, shown.last())
@@ -101,7 +148,7 @@ class ScreenKeeperTest {
 
     @Test
     fun `a browser that connects right after a touch finds the screen bright for the rest of the time`() {
-        keeper.touched()
+        keeper.touch(begins = true)
         now += 3_000
         active()
         assertEquals(listOf(ScreenMode.BRIGHT), shown)

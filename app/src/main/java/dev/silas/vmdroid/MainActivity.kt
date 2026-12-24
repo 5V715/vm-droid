@@ -54,6 +54,9 @@ class UiState {
     var fingerprint by mutableStateOf(true)
     var installed by mutableStateOf(false)
     var notice by mutableStateOf<Notice?>(null)
+
+    /** What the window does with the phone's screen just now. */
+    var screen by mutableStateOf(ScreenMode.SYSTEM)
 }
 
 class MainActivity : FragmentActivity() {
@@ -139,8 +142,8 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        screen.touched()
-        return super.dispatchTouchEvent(event)
+        val wakesOnly = screen.touch(begins = event.actionMasked == MotionEvent.ACTION_DOWN)
+        return wakesOnly || super.dispatchTouchEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -155,12 +158,15 @@ class MainActivity : FragmentActivity() {
 
     /** Only this app's window: the system's brightness settings stay as they are. */
     private fun showScreen(mode: ScreenMode) {
-        if (mode == ScreenMode.SYSTEM) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        ui.screen = mode
+        if (mode.keptOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             screenBrightness =
-                if (mode == ScreenMode.DIMMED) DIMMED_BRIGHTNESS else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                if (mode.dimmed) DIMMED_BRIGHTNESS else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
+        // Android otherwise lays a grey veil behind the navigation buttons.
+        window.isNavigationBarContrastEnforced = !mode.black
     }
 
     override fun onDestroy() {
