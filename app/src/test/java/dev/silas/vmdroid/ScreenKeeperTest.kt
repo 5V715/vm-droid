@@ -41,11 +41,14 @@ class ScreenBlackTest {
 }
 
 class ScreenKeeperTest {
+    private val ENTER = 66
+    private val TAB = 61
     private var now = 1_000L
     private var again: Long? = null
     private val shown = mutableListOf<ScreenMode>()
     private val lines = mutableListOf<String>()
-    private val keeper = ScreenKeeper({ now }, { again = it }, { shown += it }, { lines += it })
+    private var holdsBack = false
+    private val keeper = ScreenKeeper({ now }, { again = it }, { shown += it }, { holdsBack = it }, { lines += it })
 
     private fun active() {
         keeper.keepOn = true
@@ -100,6 +103,95 @@ class ScreenKeeperTest {
         wake()
         assertEquals(ScreenMode.DIMMED, shown.last())
         assertFalse(keeper.touch(begins = false))
+    }
+
+    @Test
+    fun `a key press on the black screen only wakes it, until that key is let go`() {
+        active()
+        assertTrue(keeper.key(ENTER, down = true))
+        assertEquals(ScreenMode.BRIGHT, shown.last())
+        assertTrue(keeper.key(ENTER, down = true, repeated = true))
+        assertTrue(keeper.key(ENTER, down = false))
+        assertFalse(keeper.key(ENTER, down = true))
+        assertFalse(keeper.key(ENTER, down = false))
+    }
+
+    @Test
+    fun `another key pressed meanwhile reaches the app`() {
+        active()
+        assertTrue(keeper.key(ENTER, down = true))
+        assertFalse(keeper.key(TAB, down = true))
+        assertTrue(keeper.key(ENTER, down = false))
+        assertFalse(keeper.key(TAB, down = false))
+    }
+
+    @Test
+    fun `a key keeps the screen bright like a touch`() {
+        active()
+        keeper.key(ENTER, down = true)
+        now += 6_000
+        keeper.key(ENTER, down = false)
+        now += 4_000
+        keeper.refresh()
+        assertEquals(ScreenMode.BRIGHT, shown.last())
+        assertEquals(6_000L, again)
+    }
+
+    @Test
+    fun `keys reach the app while the screen is left alone`() {
+        assertFalse(keeper.key(ENTER, down = true))
+        assertFalse(keeper.key(ENTER, down = false))
+        assertFalse(holdsBack)
+    }
+
+    @Test
+    fun `Back on the black screen only wakes it`() {
+        active()
+        assertTrue(holdsBack)
+        keeper.back()
+        assertEquals(ScreenMode.BRIGHT, shown.last())
+        assertFalse(holdsBack)
+    }
+
+    @Test
+    fun `Back after a touch that was let go acts again`() {
+        active()
+        keeper.touch(begins = true)
+        assertTrue(holdsBack)
+        keeper.touch(begins = false, completed = true)
+        assertFalse(holdsBack)
+    }
+
+    @Test
+    fun `Back that the system makes of the waking gesture is held too`() {
+        active()
+        // The swipe starts in the app's window, then Android takes it away: the gesture never ends here.
+        keeper.touch(begins = true)
+        keeper.touch(begins = false)
+        assertTrue(holdsBack)
+        keeper.back()
+        assertFalse(holdsBack)
+        assertEquals(ScreenMode.BRIGHT, shown.last())
+    }
+
+    @Test
+    fun `the next gesture or key ends the hold on Back`() {
+        active()
+        keeper.touch(begins = true)
+        keeper.touch(begins = true)
+        assertFalse(holdsBack)
+        wake()
+        keeper.touch(begins = true)
+        keeper.key(ENTER, down = true)
+        assertFalse(holdsBack)
+    }
+
+    @Test
+    fun `nothing holds Back once the screen is left alone`() {
+        active()
+        keeper.touch(begins = true)
+        keeper.inFront = false
+        assertFalse(holdsBack)
     }
 
     @Test
@@ -167,6 +259,21 @@ class ScreenWordsTest {
         assertEquals(browser, Wording.notification(browser, keepScreenOn = true, inFront = true))
         assertEquals(browser, Wording.notification(browser, keepScreenOn = false, inFront = false))
         assertEquals(null, Wording.notification(null, keepScreenOn = true, inFront = false))
+    }
+}
+
+class ScreenTextsTest {
+    @Test
+    fun `say what is so and no more`() {
+        assertEquals(
+            "Android may run Linux faster while the phone's screen is on. The screen is black and at its lowest " +
+                "brightness. The phone does not lock meanwhile. Uses more battery.",
+            Wording.KEEP_SCREEN_ON,
+        )
+        assertEquals("Screen kept on. The phone is not locked. Touch to show VM Droid.", Wording.SCREEN_BLACK)
+        assertEquals(
+            "The screen stays on while a browser is connected. The phone does not lock meanwhile.", Wording.SCREEN_KEPT_ON,
+        )
     }
 }
 

@@ -7,11 +7,8 @@ import android.system.Os
 import android.system.OsConstants
 import dev.silas.vmdroid.avf.Avf
 import dev.silas.vmdroid.avf.GpuBackend
-import dev.silas.vmdroid.avf.HUGE_PAGES_FAILED
 import dev.silas.vmdroid.avf.RunningVm
 import dev.silas.vmdroid.avf.VmSpec
-import dev.silas.vmdroid.avf.VmSwitch
-import dev.silas.vmdroid.avf.passedOnLine
 import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.files.AndroidTree
 import dev.silas.vmdroid.files.FileServer
@@ -144,7 +141,7 @@ class VmController(
                     candidates, keys, dataDisk, onDiskOpened,
                     onBroken = { if (settings.graphics == GraphicsChoice.AUTO) store.markBroken(it.name) },
                     stopped = { stopRequested }, ::log,
-                    onNotUp = { if (settings.hugePages) log(HUGE_PAGES_FAILED) },
+                    onNotUp = { notUpLine(settings)?.let(::log) },
                 )
                 problem = Temperature(::log).during(PhoneThermometer(context)) {
                     PhoneScreen(::log).during(PhoneDisplay(context)) {
@@ -182,12 +179,7 @@ class VmController(
         } finally {
             // Also after a normal end: Android logs there why GPU memory was refused, for example.
             Thread.sleep(SYSTEM_LOG_DELAY_MS)
-            val switches = listOfNotNull(
-                VmSwitch.CPU_PRIORITY.takeIf { settings.cpuPriority }, VmSwitch.HUGE_PAGES.takeIf { settings.hugePages },
-            )
-            val system = SystemLog.read(startedAt, keepArguments = switches.isNotEmpty())
-            system.forEach { log("system: $it") }
-            switches.forEach { switch -> passedOnLine(switch, system)?.let(::log) }
+            logSystemLines(settings, { keepArguments -> SystemLog.read(startedAt, keepArguments) }, ::log)
         }
     }
 
@@ -230,6 +222,7 @@ class VmController(
                     // The time first: the other threads take a guest's presence to mean that it is set.
                     if (guestInfo.get() == null) answeredAt.set(System.nanoTime())
                     guestInfo.compareAndSet(null, guest)
+                    sequence.linuxIsUp()
                     if (!rejected()) displayMode?.let(::sendDisplayMode)
                     run.guestLines.up(
                         listOfNotNull(

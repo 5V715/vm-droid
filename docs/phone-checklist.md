@@ -102,8 +102,10 @@ browser on the same Wi-Fi.
       with the time since the start). Note both rates, or that there is no difference. Also note what a notification
       that lights the screen does, and whether the Log says `Phone screen: on` for it.
 - [ ] Screen and speed, part 2, with the setting on (it can be turned on while Linux runs): with the browser connected and
-      VM Droid in front, the screen turns black with one grey line and does not turn off past the screen time-out; the
-      Log says `Screen: kept on (dimmed)`. Run the same program and note the rate. A touch shows the app at normal
+      VM Droid in front, the screen turns black with the line "Screen kept on. The phone is not locked. Touch to show VM Droid." and does not turn off past the screen time-out; the
+      Log says `Screen: kept on (dimmed)`. Run the same program and note the rate. The setting's line and the running screen ("The screen stays on while a browser is
+      connected. The phone does not lock meanwhile.") say that the phone does not lock. On the black screen, try Back
+      (swipe and button) and, with a keyboard attached, Enter: the first one only wakes. A touch shows the app at normal
       brightness without pressing what was under the finger, and 10 seconds after the last touch it is black again. With
       another app in front the notification says "Open VM Droid to keep the screen on"; back in VM Droid it is black
       again. Disconnect the browser: the screen is normal again, the Log says `Screen: no longer kept on`, and the screen

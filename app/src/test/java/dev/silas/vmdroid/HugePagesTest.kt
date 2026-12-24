@@ -1,6 +1,11 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.avf.GpuBackend
+import dev.silas.vmdroid.avf.VmSpec
+import dev.silas.vmdroid.avf.askBuilder
+import dev.silas.vmdroid.avf.asks
+import dev.silas.vmdroid.vm.logSystemLines
+import dev.silas.vmdroid.vm.notUpLine
 import dev.silas.vmdroid.avf.VmSwitch
 import dev.silas.vmdroid.avf.askRawConfig
 import dev.silas.vmdroid.avf.passedOnLine
@@ -22,6 +27,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.lang.reflect.InvocationTargetException
 
 private val HUGE = VmSwitch.HUGE_PAGES
@@ -114,11 +120,16 @@ class FailedStartTest {
 
     private val good = Outcome(answered = true, accelerated = true, clean = true, secondsUp = 5)
 
-    private fun run(disk: DiskResult = DiskResult.Opened, linux: () -> Outcome = { good }) {
+    private lateinit var sequence: StartSequence
+
+    private fun run(
+        disk: DiskResult = DiskResult.Opened, modes: List<GpuBackend> = listOf(GpuBackend.SOFTWARE),
+        linux: () -> Outcome = { good },
+    ) {
         val data = DataDisk(folder.root)
         val keys = StartKeys(DiskOpen.Unlock(ByteArray(64)))
-        val sequence = StartSequence(
-            listOf(GpuBackend.SOFTWARE), keys, data, onDiskOpened = {}, onBroken = {}, stopped = { stopped }, log = {},
+        sequence = StartSequence(
+            modes, keys, data, onDiskOpened = {}, onBroken = {}, stopped = { stopped }, log = {},
             now = { 0L }, onNotUp = { notUp++ },
         )
         sequence.run { if (sequence.diskIsOpen(keys.open, disk)) linux() else Outcome.NOT_ANSWERED }
@@ -134,6 +145,26 @@ class FailedStartTest {
     }
 
     @Test
+    fun `not when something goes wrong after Linux was up`() {
+        run {
+            sequence.linuxIsUp()
+            error("the link broke")
+        }
+        assertEquals(0, notUp)
+    }
+
+    @Test
+    fun `each boot has to get Linux up anew`() {
+        var boots = 0
+        run(modes = listOf(GpuBackend.VIRGL, GpuBackend.SOFTWARE)) {
+            if (boots++ == 0) sequence.linuxIsUp()
+            error("broken")
+        }
+        assertEquals(2, boots)
+        assertEquals(1, notUp)
+    }
+
+    @Test
     fun `not when Linux was up, the person stopped it, or the disk refused the key`() {
         run()
         run { good.copy(clean = false) }
@@ -143,5 +174,69 @@ class FailedStartTest {
         run { error("stopped") }
         run(DiskResult.Ended(keySent = true, working = true))
         assertEquals(0, notUp)
+    }
+}
+
+/** From the stored setting to what Android is asked and what the Log says, as far as that needs no Android. */
+class HugePagesPathTest {
+    @Suppress("unused")
+    class Builder {
+        var huge: Boolean? = null
+        var boost: Boolean? = null
+        fun setShouldUseHugepages(value: Boolean) {
+            huge = value
+        }
+        fun setShouldBoostUclamp(value: Boolean) {
+            boost = value
+        }
+    }
+
+    class Raw {
+        @JvmField var hugePages = false
+    }
+
+    private fun settings(huge: Boolean) = SettingsStore.read(preferences(mapOf("huge pages" to huge))).vm
+
+    private fun spec(huge: Boolean): VmSpec {
+        val file = File("unused")
+        return VmSpec(file, file, file, file, 3072, GpuBackend.SOFTWARE, "de", descriptor(), 32L shl 20, hugePages = huge)
+    }
+
+    @Test
+    fun `the builder and the raw config are asked when the setting is on, and only then`() {
+        for (huge in listOf(false, true)) {
+            val builder = Builder()
+            val raw = Raw()
+            val lines = mutableListOf<String>()
+            val byBuilder = askBuilder(builder, spec(huge)::asks)
+            VmSwitch.entries.forEach { askRawConfig(raw, it, spec(huge).asks(it), byBuilder[it]) { line -> lines += line } }
+            assertEquals(true.takeIf { huge }, builder.huge)
+            assertNull(builder.boost)
+            assertEquals(huge, raw.hugePages)
+            assertEquals(listOfNotNull("Linux's memory: huge pages asked for".takeIf { huge }), lines)
+        }
+    }
+
+    @Test
+    fun `after a boot the Log has the system's lines, and with the setting on whether crosvm got the flag`() {
+        val crosvm = "I virtmgr: Running crosvm with args: [\"run\", \"--hugepages\"]"
+        for (huge in listOf(false, true)) {
+            val lines = mutableListOf<String>()
+            var kept: Boolean? = null
+            logSystemLines(settings(huge), { keepArguments -> listOf(crosvm).also { kept = keepArguments } }) { lines += it }
+            assertEquals(huge, kept)
+            assertEquals(
+                listOfNotNull("system: $crosvm", "Linux's memory: Android passed huge pages on".takeIf { huge }), lines,
+            )
+        }
+    }
+
+    @Test
+    fun `a failed start is put down to huge pages only when they are on`() {
+        assertNull(notUpLine(settings(false)))
+        assertEquals(
+            "Linux's memory: the start failed with huge pages on — turn the setting off if this repeats",
+            notUpLine(settings(true)),
+        )
     }
 }

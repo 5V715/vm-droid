@@ -71,6 +71,8 @@ fun VmDroidScreen(activity: MainActivity) {
                     }
                 }
                 if (activity.ui.screen.black) BlackSurface()
+                // Added after the pages' own handlers, so it goes before them.
+                if (activity.ui.holdsBack) BackHandler(onBack = activity::wakeByBack)
             }
         }
     }

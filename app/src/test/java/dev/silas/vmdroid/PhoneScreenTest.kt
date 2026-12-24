@@ -5,6 +5,7 @@ import dev.silas.vmdroid.vm.ScreenSensor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.concurrent.thread
 
 class PhoneScreenTest {
     private val lines = mutableListOf<String>()
@@ -33,6 +34,40 @@ class PhoneScreenTest {
         assertEquals("ended", result)
         assertNull(sensor.listener)
         assertEquals(listOf("Phone screen: on", "Phone screen: off", "Phone screen: on"), lines)
+    }
+
+    @Test
+    fun `a change while the listener is being registered is not missed`() {
+        val sensor = object : ScreenSensor {
+            override var status = true
+            override fun listen(onChange: (Boolean) -> Unit) {
+                // Too early for this listener to be told.
+                status = false
+            }
+            override fun stopListening() = Unit
+        }
+        PhoneScreen { lines += it }.during(sensor) {}
+        assertEquals(listOf("Phone screen: off"), lines)
+    }
+
+    @Test
+    fun `a change that comes while the state is read is said after it`() {
+        var listener: ((Boolean) -> Unit)? = null
+        var other: Thread? = null
+        val sensor = object : ScreenSensor {
+            override val status: Boolean
+                get() {
+                    // Android tells on another thread. It has to wait until the state that was read is said.
+                    other = thread { listener?.invoke(false) }.also { it.join(200) }
+                    return true
+                }
+            override fun listen(onChange: (Boolean) -> Unit) {
+                listener = onChange
+            }
+            override fun stopListening() = Unit
+        }
+        PhoneScreen { lines += it }.during(sensor) { other!!.join() }
+        assertEquals(listOf("Phone screen: on", "Phone screen: off"), lines)
     }
 
     @Test

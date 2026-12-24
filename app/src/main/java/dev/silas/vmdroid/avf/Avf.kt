@@ -122,7 +122,7 @@ data class VmSpec(
 }
 
 /** Whether the VM is to be run with [switch]. */
-private fun VmSpec.asks(switch: VmSwitch) = when (switch) {
+internal fun VmSpec.asks(switch: VmSwitch) = when (switch) {
     VmSwitch.CPU_PRIORITY -> cpuPriority
     VmSwitch.HUGE_PAGES -> hugePages
 }
@@ -230,9 +230,7 @@ class Avf(private val context: Context) {
         call(config, "setDebugLevel", configClass.getField("DEBUG_LEVEL_FULL").getInt(null))
         call(config, "setVmOutputCaptured", true)
         call(config, "setCustomImageConfig", call(image, "build"))
-        val asked = VmSwitch.entries.filter(spec::asks).mapNotNull { switch ->
-            switchMethod(switch, config.javaClass)?.let { switch to runCatching<Unit> { it.invoke(config, true) } }
-        }.toMap()
+        val asked = askBuilder(config, spec::asks)
         return call(config, "build")!! to asked
     }
 

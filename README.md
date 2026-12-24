@@ -222,10 +222,12 @@ Change them while Linux is off. Only *Keep the screen on* can also be changed wh
   `could not tell whether Android passed the priority on` (the line that would show it was cut). To see what it does, compare the Log's
   `Stream:` lines and the frame rate in Linux with it off and on.
 - **Keep the screen on while a browser is connected (experimental):** off by default. While it is on, a browser is
-  connected and VM Droid is in front, the screen does not turn off, the screen is black and at its lowest brightness,
-  with one line of grey text. A touch shows the app again at normal brightness, until 10 seconds after the last touch;
-  the touch that wakes it does nothing else. It uses more battery than a screen that is off. **The phone does not lock
-  itself meanwhile**, so anyone who picks it up can use it. When another app is in front, the notification says
+  connected and VM Droid is in front, the screen does not turn off. The setting's line in the app says: "Android may
+  run Linux faster while the phone's screen is on. The screen is black and at its lowest brightness. The phone does
+  not lock meanwhile. Uses more battery." The black screen reads "Screen kept on. The phone is not locked. Touch to
+  show VM Droid.", and the running screen "The screen stays on while a browser is connected. The phone does not lock
+  meanwhile." So **anyone who picks the phone up can use it**. A touch or a key press shows the app again at normal
+  brightness, until 10 seconds after the last one; the one that wakes it does nothing else, also if it is Back. When another app is in front, the notification says
   "Open VM Droid to keep the screen on". The idea is that Android slows the VM while the screen is off. **It is not
   proven on a phone** that the screen changes how fast Linux runs. The Log's `Phone screen: on` / `Phone screen: off`
   lines, which come with the setting off too, are there to find out.
@@ -233,7 +235,9 @@ Change them while Linux is off. Only *Keep the screen on* can also be changed wh
   large pages, through the builder's switch and the raw configuration, whichever Android has (greyed out if it has
   neither). It may make Linux faster, and the VM may fail to start with it: then turn it off. **It is not proven on a
   phone** that Android honours it or that it changes anything. For each start the Log says what was asked, and after
-  that VM has ended, if Android's system log had crosvm's arguments, whether crosvm got `--hugepages`.
+  that VM has ended, if Android's system log had crosvm's arguments, whether crosvm got `--hugepages`. With
+  Graphics on *Automatic*, a start that dies early with it on also marks its GPU mode as broken: after turning the
+  setting off, tap **Try failed GPU modes again**.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
 - **Disk size:** 8, 16 (default), 32 or 64 GiB, before the install only. Only what is used takes space.

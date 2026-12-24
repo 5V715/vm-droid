@@ -78,7 +78,7 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
         ) { store.update { copy(hugePages = it) } }
         SwitchSetting(
             "Keep the screen on while a browser is connected (experimental)",
-            "Android runs Linux faster while the phone's screen is on. The screen is dimmed. Uses more battery.",
+            Wording.KEEP_SCREEN_ON,
             settings.keepScreenOn, enabled = true,
         ) { store.update { copy(keepScreenOn = it) } }
         Choice("Keyboard layout", KeyCodes.LAYOUTS, settings.layout, off, { LAYOUT_NAMES[it] ?: it }) { store.update { copy(layout = it) } }

@@ -8,7 +8,7 @@ class DiskProblem(message: String, cause: Throwable? = null, val vmEnded: Boolea
 
 /**
  * The decisions of one start, which may boot the VM several times to find a GPU mode that works.
- * Separate from [VmController] because they need nothing of Android. Used on the VM's thread only.
+ * Separate from [VmController] because they need nothing of Android. Used on the VM's thread only, but for [linuxIsUp].
  */
 class StartSequence(
     private val candidates: List<GpuBackend>,
@@ -28,6 +28,15 @@ class StartSequence(
     /** When the guest last opened the disk. Null before. */
     private var openedAt: Long? = null
 
+    /** Whether Linux has been up in the present boot, also if that boot then ends with an exception. */
+    @Volatile
+    private var wasUp = false
+
+    /** To be called when the guest of the present boot says that it is up. */
+    fun linuxIsUp() {
+        wasUp = true
+    }
+
     /**
      * Calls [boot], which runs the VM until it ends, for one GPU mode after the other. Returns why
      * the VM is off, or null if nothing is wrong. The keys are cleared afterwards in every case.
@@ -43,6 +52,7 @@ class StartSequence(
         while (true) {
             log("starting with ${backend.label} graphics")
             var failure: String? = null
+            wasUp = false
             val outcome = try {
                 boot(backend)
             } catch (e: DiskProblem) {
@@ -55,7 +65,7 @@ class StartSequence(
                 Outcome.NOT_ANSWERED
             }
             if (stopped()) return null
-            if (!outcome.answered) onNotUp()
+            if (!outcome.answered && !wasUp) onNotUp()
             // Never followed by another boot, not even while the keys are still there: a restart from inside Linux
             // needs the person again. It says nothing about the GPU mode either.
             if (outcome.byLinux) return if (outcome.answered) null else NOT_UP

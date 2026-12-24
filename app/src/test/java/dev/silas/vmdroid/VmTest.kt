@@ -1,6 +1,5 @@
 package dev.silas.vmdroid
 
-import android.os.ParcelFileDescriptor
 import dev.silas.vmdroid.avf.GpuBackend
 import dev.silas.vmdroid.avf.VmSpec
 import dev.silas.vmdroid.link.GuestInfo
@@ -243,12 +242,6 @@ class DataDiskTest {
 
 class VmSpecTest {
     /** Android's classes have no working constructors here, and the boot parameters don't use this one. */
-    private fun descriptor(): ParcelFileDescriptor {
-        val type = Class.forName("sun.misc.Unsafe")
-        val unsafe = type.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)
-        return type.getMethod("allocateInstance", Class::class.java)
-            .invoke(unsafe, ParcelFileDescriptor::class.java) as ParcelFileDescriptor
-    }
 
     @Test
     fun bootParamsUseTheMapper() {

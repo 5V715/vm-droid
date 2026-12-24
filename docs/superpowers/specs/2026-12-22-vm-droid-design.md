@@ -332,9 +332,12 @@ guess is that Android slows the VM while the phone's screen is off. It is not sh
 - **Keep the screen on while a browser is connected:** off by default, changeable at any time (so Settings is reachable
   while Linux runs, with the VM's settings disabled). With the setting on, a browser connected and the activity in
   front, the app's window has `FLAG_KEEP_SCREEN_ON`, brightness 0.01 and a black surface over everything, for the
-  OLED panel. A touch brings normal brightness and the app back until 10 seconds after the last touch; a gesture that
-  starts on the black surface reaches nothing under it. The system's brightness setting is not touched. The phone does
-  not lock meanwhile. With another app in front, the notification asks to open VM Droid.
+  OLED panel. A touch or key brings normal brightness and the app back until 10 seconds after the last one; a gesture,
+  key press or Back that comes on the black surface reaches nothing under it. The system's brightness setting is not
+  touched. The phone does not lock meanwhile, and the app says so: the setting's line is "Android may run Linux faster
+  while the phone's screen is on. The screen is black and at its lowest brightness. The phone does not lock meanwhile.
+  Uses more battery.", the black surface "Screen kept on. The phone is not locked. Touch to show VM Droid.", the
+  running screen "The screen stays on while a browser is connected. The phone does not lock meanwhile." With another app in front, the notification asks to open VM Droid.
 - **The screen in the Log:** `Phone screen: on/off`, from the state of the default display (`DisplayManager`, no
   permission), at the start of a run and on every change while it runs, with the setting off too.
 - **Huge pages:** a VM setting, off by default, handled like the CPU priority: `setShouldUseHugepages` where the

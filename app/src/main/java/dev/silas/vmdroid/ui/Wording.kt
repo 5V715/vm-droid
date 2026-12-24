@@ -45,10 +45,14 @@ object Wording {
         return "${stats.width} × ${stats.height}, ${stats.fps} fps, $rate$encode"
     }
 
-    const val SCREEN_KEPT_ON = "The screen stays on while a browser is connected."
+    const val SCREEN_KEPT_ON = "The screen stays on while a browser is connected. The phone does not lock meanwhile."
+
+    /** The line under the setting that keeps the screen on. */
+    const val KEEP_SCREEN_ON = "Android may run Linux faster while the phone's screen is on. " +
+        "The screen is black and at its lowest brightness. The phone does not lock meanwhile. Uses more battery."
 
     /** On the black surface, see [ScreenMode]. */
-    const val SCREEN_BLACK = "Screen kept on for speed. Touch to show VM Droid."
+    const val SCREEN_BLACK = "Screen kept on. The phone is not locked. Touch to show VM Droid."
 
     /** The text of the notification: the connected [browser], or how to get the screen kept on. */
     fun notification(browser: String?, keepScreenOn: Boolean, inFront: Boolean): String? =

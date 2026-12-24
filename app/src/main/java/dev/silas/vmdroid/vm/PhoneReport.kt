@@ -22,14 +22,11 @@ open class PhoneReport<T>(private val name: String, private val words: (T) -> St
 
     /** Follows [source] while [run] runs. That it fails never keeps the VM from running. */
     fun <R> during(source: Watched<T>, run: () -> R): R {
-        val listening = try {
-            changed(source.status)
-            source.listen(::changed)
-            true
-        } catch (_: RuntimeException) {
-            log("$name: not available")
-            false
-        }
+        // The listener first: a change between reading and listening would be missed.
+        val listening = succeeds { source.listen(::changed) }
+        // Locked, so that a change that comes meanwhile is said after what was read.
+        val read = succeeds { synchronized(this) { changed(source.status) } }
+        if (!listening || !read) log("$name: not available")
         try {
             return run()
         } finally {
@@ -40,6 +37,14 @@ open class PhoneReport<T>(private val name: String, private val words: (T) -> St
                 // It is of no more use anyway, and says nothing after the end.
             }
         }
+    }
+
+    /** Whether [action] went through. */
+    private fun succeeds(action: () -> Unit) = try {
+        action()
+        true
+    } catch (_: RuntimeException) {
+        false
     }
 
     /** A call that is already on its way then says nothing any more. */

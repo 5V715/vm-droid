@@ -76,6 +76,12 @@ internal fun rawSwitchField(switch: VmSwitch, type: Class<*>): Field? = type.fie
     it.name == switch.field && it.type == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers)
 }
 
+/** Turns on each switch that is [asked] for and that the config's [builder] has, and returns what came of it. */
+internal fun askBuilder(builder: Any, asked: (VmSwitch) -> Boolean): Map<VmSwitch, Result<Unit>> =
+    VmSwitch.entries.filter(asked).mapNotNull { switch ->
+        switchMethod(switch, builder.javaClass)?.let { switch to runCatching<Unit> { it.invoke(builder, true) } }
+    }.toMap()
+
 /**
  * What the Log says about [switch], if it is [asked] for. [ask] sets the raw config's field, and is null if there is
  * none. [builder] is what came of the builder's method, and null if there is none. The raw config is what reaches the

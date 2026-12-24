@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -57,6 +58,9 @@ class UiState {
 
     /** What the window does with the phone's screen just now. */
     var screen by mutableStateOf(ScreenMode.SYSTEM)
+
+    /** Whether Back is only to wake the screen. */
+    var holdsBack by mutableStateOf(false)
 }
 
 class MainActivity : FragmentActivity() {
@@ -65,7 +69,7 @@ class MainActivity : FragmentActivity() {
     private val main = Handler(Looper.getMainLooper())
 
     private val screen by lazy {
-        ScreenKeeper(SystemClock::uptimeMillis, ::refreshScreenLater, ::showScreen) { vm.log(it) }
+        ScreenKeeper(SystemClock::uptimeMillis, ::refreshScreenLater, ::showScreen, { ui.holdsBack = it }) { vm.log(it) }
     }
     private val refreshScreen = Runnable { screen.refresh() }
 
@@ -142,9 +146,21 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        val wakesOnly = screen.touch(begins = event.actionMasked == MotionEvent.ACTION_DOWN)
+        val action = event.actionMasked
+        val wakesOnly = screen.touch(begins = action == MotionEvent.ACTION_DOWN, completed = action == MotionEvent.ACTION_UP)
         return wakesOnly || super.dispatchTouchEvent(event)
     }
+
+    // The activity's own method, which anyone may override. Lint takes it for the library's restricted one.
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val wakesOnly = screen.key(event.keyCode, down, repeated = event.repeatCount > 0)
+        return wakesOnly || super.dispatchKeyEvent(event)
+    }
+
+    /** Back, while [UiState.holdsBack]. With Android's predictive Back it is no key event. */
+    fun wakeByBack() = screen.back()
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
