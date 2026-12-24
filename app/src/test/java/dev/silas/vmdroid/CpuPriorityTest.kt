@@ -1,10 +1,11 @@
 package dev.silas.vmdroid
 
 import dev.silas.vmdroid.avf.askRawConfig
-import dev.silas.vmdroid.avf.cpuPriorityLines
-import dev.silas.vmdroid.avf.cpuPriorityMethod
-import dev.silas.vmdroid.avf.cpuPriorityPassedLine
-import dev.silas.vmdroid.avf.rawPriorityField
+import dev.silas.vmdroid.avf.VmSwitch
+import dev.silas.vmdroid.avf.passedOnLine
+import dev.silas.vmdroid.avf.rawSwitchField
+import dev.silas.vmdroid.avf.switchLines
+import dev.silas.vmdroid.avf.switchMethod
 import dev.silas.vmdroid.avf.vmOptionsLine
 import dev.silas.vmdroid.vm.GraphicsChoice
 import dev.silas.vmdroid.vm.SettingsStore
@@ -16,6 +17,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.InvocationTargetException
+
+private val CPU = VmSwitch.CPU_PRIORITY
 
 class VmOptionsLineTest {
     private fun option(owner: String, name: String, vararg parameters: String) = Triple(owner, name, parameters.toList())
@@ -111,7 +114,7 @@ class CpuPriorityTest {
 
     @Test
     fun `asked for when the raw field was set`() {
-        for (builder in listOf(null, accepted)) assertEquals(asked, cpuPriorityLines(true, builder, set))
+        for (builder in listOf(null, accepted)) assertEquals(asked, switchLines(CPU, true, builder, set))
         assertEquals(2, calls)
     }
 
@@ -119,21 +122,21 @@ class CpuPriorityTest {
     fun `a builder that refused is said too when the raw field was set`() {
         assertEquals(
             asked + "Linux's CPUs: the builder refused (SecurityException: needs a permission)",
-            cpuPriorityLines(true, refused, set),
+            switchLines(CPU, true, refused, set),
         )
     }
 
     @Test
     fun `no switch when there is neither the field nor the method`() {
-        assertEquals(none, cpuPriorityLines(true, null, null))
+        assertEquals(none, switchLines(CPU, true, null, null))
     }
 
     @Test
     fun `without the raw field, what the builder did decides`() {
-        assertEquals(asked, cpuPriorityLines(true, accepted, null))
+        assertEquals(asked, switchLines(CPU, true, accepted, null))
         assertEquals(
             listOf("Linux's CPUs: Android refused the priority (SecurityException: needs a permission)"),
-            cpuPriorityLines(true, refused, null),
+            switchLines(CPU, true, refused, null),
         )
     }
 
@@ -142,7 +145,7 @@ class CpuPriorityTest {
         for (builder in listOf(null, accepted, refused)) {
             assertEquals(
                 listOf("Linux's CPUs: Android refused the priority (IllegalAccessException)"),
-                cpuPriorityLines(true, builder) { throw IllegalAccessException() },
+                switchLines(CPU, true, builder) { throw IllegalAccessException() },
             )
         }
     }
@@ -150,8 +153,8 @@ class CpuPriorityTest {
     @Test
     fun `does nothing and says nothing when it is not wanted`() {
         for (builder in listOf(null, accepted, refused)) {
-            assertEquals(emptyList<String>(), cpuPriorityLines(false, builder, set))
-            assertEquals(emptyList<String>(), cpuPriorityLines(false, builder, null))
+            assertEquals(emptyList<String>(), switchLines(CPU, false, builder, set))
+            assertEquals(emptyList<String>(), switchLines(CPU, false, builder, null))
         }
         assertEquals(0, calls)
     }
@@ -169,9 +172,9 @@ class CpuPriorityTest {
 
     @Test
     fun `the switch is a method of that name that takes one boolean`() {
-        assertNotNull(cpuPriorityMethod(With::class.java))
-        assertNull(cpuPriorityMethod(OtherType::class.java))
-        assertNull(cpuPriorityMethod(Any::class.java))
+        assertNotNull(switchMethod(CPU, With::class.java))
+        assertNull(switchMethod(CPU, OtherType::class.java))
+        assertNull(switchMethod(CPU, Any::class.java))
     }
 }
 
@@ -190,7 +193,7 @@ class RawConfigPriorityTest {
 
     private val lines = mutableListOf<String>()
 
-    private fun ask(raw: Any, asked: Boolean = true) = askRawConfig(raw, asked, null) { lines += it }
+    private fun ask(raw: Any, asked: Boolean = true) = askRawConfig(raw, CPU, asked, null) { lines += it }
 
     @Test
     fun `sets the field and says so`() {
@@ -210,9 +213,9 @@ class RawConfigPriorityTest {
 
     @Test
     fun `only a boolean field of that name is the switch`() {
-        assertNotNull(rawPriorityField(Raw::class.java))
-        assertNull(rawPriorityField(OtherType::class.java))
-        assertNull(rawPriorityField(Any::class.java))
+        assertNotNull(rawSwitchField(CPU, Raw::class.java))
+        assertNull(rawSwitchField(CPU, OtherType::class.java))
+        assertNull(rawSwitchField(CPU, Any::class.java))
         ask(OtherType())
         assertEquals(listOf("Linux's CPUs: this Android has no priority switch"), lines)
     }
@@ -225,7 +228,7 @@ class RawConfigPriorityTest {
 
     @Test
     fun `nothing that goes wrong here gets out`() {
-        askRawConfig(Raw(), true, null) { throw IllegalStateException("no log") }
+        askRawConfig(Raw(), CPU, true, null) { throw IllegalStateException("no log") }
     }
 }
 
@@ -245,43 +248,43 @@ class PriorityPassedOnTest {
 
     @Test
     fun `the real line is complete and lacks the flag`() {
-        assertEquals(dropped, cpuPriorityPassedLine(listOf(real)))
-        assertEquals(dropped, cpuPriorityPassedLine(SystemLog.select(listOf(logcat(real)), true)))
+        assertEquals(dropped, passedOnLine(CPU, listOf(real)))
+        assertEquals(dropped, passedOnLine(CPU, SystemLog.select(listOf(logcat(real)), true)))
     }
 
     @Test
     fun `the flag as its own element of the list counts`() {
         assertTrue(withFlag != real)
-        assertEquals(passed, cpuPriorityPassedLine(listOf(withFlag)))
-        assertEquals(passed, cpuPriorityPassedLine(listOf(args("--boost-uclamp", "run"))))
-        assertEquals(passed, cpuPriorityPassedLine(listOf(args("run", "--boost-uclamp=true"))))
+        assertEquals(passed, passedOnLine(CPU, listOf(withFlag)))
+        assertEquals(passed, passedOnLine(CPU, listOf(args("--boost-uclamp", "run"))))
+        assertEquals(passed, passedOnLine(CPU, listOf(args("run", "--boost-uclamp=true"))))
     }
 
     @Test
     fun `the flag as part of another word or element does not count`() {
         for (word in listOf("--boost-uclamp-not", "--no-boost-uclamp", "x--boost-uclamp", "a --boost-uclamp")) {
-            assertEquals(word, dropped, cpuPriorityPassedLine(listOf(args("run", word))))
+            assertEquals(word, dropped, passedOnLine(CPU, listOf(args("run", word))))
         }
         // An element that itself holds quotes is printed with them escaped.
-        assertEquals(dropped, cpuPriorityPassedLine(listOf(args("--params", """x=[\"--boost-uclamp\", y"""))))
+        assertEquals(dropped, passedOnLine(CPU, listOf(args("--params", """x=[\"--boost-uclamp\", y"""))))
     }
 
     @Test
     fun `a cut line does not say that the flag is missing`() {
         for (end in listOf(""""--socket"""", """"--no-pmu", """, "max-queue-sizes=[2,32]", "cam=[start=0x2e000000,size=0x1000000]")) {
             val cut = real.substring(0, real.indexOf(end) + end.length)
-            assertEquals(cut.takeLast(40), unknown, cpuPriorityPassedLine(listOf(cut)))
+            assertEquals(cut.takeLast(40), unknown, passedOnLine(CPU, listOf(cut)))
         }
         for (inside in listOf("--boost-ucla", "--boost-uclamp")) {
-            assertEquals(inside, unknown, cpuPriorityPassedLine(listOf(withFlag.substringBefore("--boost-uclamp") + inside)))
+            assertEquals(inside, unknown, passedOnLine(CPU, listOf(withFlag.substringBefore("--boost-uclamp") + inside)))
         }
         // What is there counts, also when the rest is gone.
-        assertEquals(passed, cpuPriorityPassedLine(listOf(withFlag.substringBefore(""""--socket""""))))
+        assertEquals(passed, passedOnLine(CPU, listOf(withFlag.substringBefore(""""--socket""""))))
     }
 
     @Test
     fun `says nothing without the crosvm line`() {
-        assertNull(cpuPriorityPassedLine(emptyList()))
+        assertNull(passedOnLine(CPU, emptyList()))
         val others = listOf(
             """I virtmgr: virtualizationmanager::crosvm: Non-protected virtual machine "vmdroid" (owner: u0_a434, cid: 2076) started""",
             "W virtmgr: virtualizationmanager::crosvm::runner: Failed to get guest RSS: can't find VmHWM in the status file",
@@ -292,7 +295,7 @@ class PriorityPassedOnTest {
             """I crosvm: virtmgr: Running crosvm with args: ["--boost-uclamp"]""",
             "no entries from the VM monitor (3 lines read)",
         )
-        assertNull(cpuPriorityPassedLine(others))
+        assertNull(passedOnLine(CPU, others))
     }
 
     private val many = listOf(logcat(args("--boost-uclamp"))) + (1..200).map { "I/crosvm  ( 13): line $it" }
@@ -300,7 +303,7 @@ class PriorityPassedOnTest {
     @Test
     fun `with the switch on, the crosvm line stays also when many lines follow it`() {
         val selected = SystemLog.select(many, true)
-        assertEquals(passed, cpuPriorityPassedLine(selected))
+        assertEquals(passed, passedOnLine(CPU, selected))
         assertEquals("I crosvm: line 200", selected.last())
         assertEquals(71, selected.size)
         assertEquals(70, SystemLog.select(many.drop(1), true).size)

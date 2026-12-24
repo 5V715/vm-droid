@@ -38,28 +38,59 @@ internal fun vmOptionsLine(
     return if (line.length <= OPTIONS_LINE_CHARACTERS) line else line.take(OPTIONS_LINE_CHARACTERS - 1) + "…"
 }
 
-/** Android's switch for the priority of the VM's CPUs, on `VirtualMachineConfig.Builder`, or null. */
-internal fun cpuPriorityMethod(builder: Class<*>): Method? = builder.methods.firstOrNull {
-    it.name == "setShouldBoostUclamp" && it.parameterTypes.singleOrNull() == Boolean::class.javaPrimitiveType
+/**
+ * A switch for how the VM is run that only some Android versions have, asked for by an experimental setting: a
+ * [method] of `VirtualMachineConfig.Builder`, a [field] of the raw config which Android makes of the builder's and
+ * hands to its service, and the [flag] that crosvm then gets. The rest are the words of the Log's lines.
+ */
+internal enum class VmSwitch(
+    val method: String,
+    val field: String,
+    val flag: String,
+    val subject: String,
+    val asked: String,
+    val refused: String,
+    val switch: String,
+) {
+    CPU_PRIORITY(
+        "setShouldBoostUclamp", "boostUclamp", "--boost-uclamp",
+        "Linux's CPUs", "priority", "the priority", "priority switch",
+    ),
+    HUGE_PAGES(
+        "setShouldUseHugepages", "hugePages", "--hugepages",
+        "Linux's memory", "huge pages", "huge pages", "huge-pages switch",
+    ),
 }
 
-/** The same switch in the raw config, which Android makes of the builder's and hands to its service, or null. */
-internal fun rawPriorityField(type: Class<*>): Field? = type.fields.firstOrNull {
-    it.name == "boostUclamp" && it.type == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers)
+/** What the Log says when a start with huge pages on fails before Linux is up. */
+internal const val HUGE_PAGES_FAILED =
+    "Linux's memory: the start failed with huge pages on — turn the setting off if this repeats"
+
+/** The builder's method for [switch], or null. */
+internal fun switchMethod(switch: VmSwitch, builder: Class<*>): Method? = builder.methods.firstOrNull {
+    it.name == switch.method && it.parameterTypes.singleOrNull() == Boolean::class.javaPrimitiveType
+}
+
+/** The raw config's field for [switch], or null. */
+internal fun rawSwitchField(switch: VmSwitch, type: Class<*>): Field? = type.fields.firstOrNull {
+    it.name == switch.field && it.type == Boolean::class.javaPrimitiveType && !Modifier.isStatic(it.modifiers)
 }
 
 /**
- * What the Log says about the priority, if it is [asked] for. [ask] sets the raw config's switch, and is null if there
- * is none. [builder] is what came of the builder's method, and null if there is none. The raw config is what reaches
- * the VM, so its switch counts first. A builder that refused is said too, when the raw config's switch was set.
+ * What the Log says about [switch], if it is [asked] for. [ask] sets the raw config's field, and is null if there is
+ * none. [builder] is what came of the builder's method, and null if there is none. The raw config is what reaches the
+ * VM, so its field counts first. A builder that refused is said too, when the raw config's field was set.
  */
-internal fun cpuPriorityLines(asked: Boolean, builder: Result<Unit>?, ask: (() -> Unit)?): List<String> {
+internal fun switchLines(switch: VmSwitch, asked: Boolean, builder: Result<Unit>?, ask: (() -> Unit)?): List<String> {
     if (!asked) return emptyList()
+    val subject = switch.subject
     val raw = ask?.let { runCatching(it) }
-    val done = raw ?: builder ?: return listOf("Linux's CPUs: this Android has no priority switch")
-    val line = done.fold({ "Linux's CPUs: priority asked for" }) { "Linux's CPUs: Android refused the priority (${describe(it)})" }
+    val done = raw ?: builder ?: return listOf("$subject: this Android has no ${switch.switch}")
+    val line = done.fold({ "$subject: ${switch.asked} asked for" }) {
+        "$subject: Android refused ${switch.refused} (${describe(it)})"
+    }
     val builderRefusal = builder?.exceptionOrNull()?.takeIf { raw?.isSuccess == true }
-    return listOfNotNull(line, builderRefusal?.let { "Linux's CPUs: the builder refused (${describe(it)})" })
+    return listOfNotNull(line, builderRefusal?.let { "$subject: the builder refused (${describe(it)})" })
 }
 
 /** The class of an exception and the first line of its message. */
@@ -70,14 +101,14 @@ private fun describe(thrown: Throwable): String {
     return "${cause.javaClass.simpleName}$message"
 }
 
-/** Sets the priority in the [raw] config, if it is [asked] for. Never throws: the VM starts with or without it. */
-internal fun askRawConfig(raw: Any, asked: Boolean, builder: Result<Unit>?, log: (String) -> Unit) {
+/** Sets [switch] in the [raw] config, if it is [asked] for. Never throws: the VM starts with or without it. */
+internal fun askRawConfig(raw: Any, switch: VmSwitch, asked: Boolean, builder: Result<Unit>?, log: (String) -> Unit) {
     runCatching {
-        val ask: (() -> Unit)? = runCatching { rawPriorityField(raw.javaClass) }.fold(
+        val ask: (() -> Unit)? = runCatching { rawSwitchField(switch, raw.javaClass) }.fold(
             { field -> field?.let { { it.setBoolean(raw, true) } } },
             { thrown -> { throw thrown } },
         )
-        cpuPriorityLines(asked, builder, ask).forEach(log)
+        switchLines(switch, asked, builder, ask).forEach(log)
     }
 }
 
@@ -88,21 +119,20 @@ internal fun askRawConfig(raw: Any, asked: Boolean, builder: Result<Unit>?, log:
 private val CROSVM_ARGUMENTS =
     Regex("""^[VDIWEF] [^:]*virtmgr[^:]*: (?:\w+(?:::\w+)*: )?Running crosvm with args:""")
 
-/** The flag as an element of its own in the list, which is in Rust's debug format: `["run", "--flag"]`. */
-private val PRIORITY_ARGUMENT = Regex("""(?:\[|, )"--boost-uclamp(?:"|=)""")
-
 /** Whether [line], one of [dev.silas.vmdroid.vm.SystemLog]'s, says what crosvm was started with. */
 internal fun isCrosvmArguments(line: String): Boolean = CROSVM_ARGUMENTS.containsMatchIn(line)
 
 /**
- * What the VM's system log [lines] say about whether crosvm got the priority, or null if they don't say. A long line
- * is cut, and the flag comes late in it, so only a complete list can lack it.
+ * What the VM's system log [lines] say about whether crosvm got [switch], or null if they don't say. A long line is
+ * cut, and the flag may come late in it, so only a complete list can lack it.
  */
-internal fun cpuPriorityPassedLine(lines: List<String>): String? {
+internal fun passedOnLine(switch: VmSwitch, lines: List<String>): String? {
     val arguments = lines.lastOrNull(::isCrosvmArguments) ?: return null
-    return "Linux's CPUs: " + when {
-        PRIORITY_ARGUMENT.containsMatchIn(arguments) -> "Android passed the priority on"
-        arguments.endsWith("\"]") -> "Android did not pass the priority on"
-        else -> "could not tell whether Android passed the priority on"
+    // The flag as an element of its own in the list, which is in Rust's debug format: `["run", "--flag"]`.
+    val flag = Regex("""(?:\[|, )"${switch.flag}(?:"|=)""")
+    return "${switch.subject}: " + when {
+        flag.containsMatchIn(arguments) -> "Android passed ${switch.refused} on"
+        arguments.endsWith("\"]") -> "Android did not pass ${switch.refused} on"
+        else -> "could not tell whether Android passed ${switch.refused} on"
     }
 }

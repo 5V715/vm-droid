@@ -22,10 +22,12 @@ data class Settings(
     val maxHeight: Int = 1200,
     /** Asks Android to run the VM's CPUs at full speed. */
     val cpuPriority: Boolean = false,
+    /** Asks Android to back the VM's memory with huge pages. */
+    val hugePages: Boolean = false,
     /** Keeps the phone's screen on, dimmed, while a browser is connected. Not a setting of the VM. */
     val keepScreenOn: Boolean = false,
 ) {
-    val vm get() = VmSettings(graphics, memoryMib, layout, diskGib, cpuPriority)
+    val vm get() = VmSettings(graphics, memoryMib, layout, diskGib, cpuPriority, hugePages)
 }
 
 class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) {
@@ -46,6 +48,7 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
             putInt("max width", new.maxWidth)
             putInt("max height", new.maxHeight)
             putBoolean("cpu priority", new.cpuPriority)
+            putBoolean("huge pages", new.hugePages)
             putBoolean("keep screen on", new.keepScreenOn)
         }
     }
@@ -83,6 +86,7 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
                 size.first,
                 size.second,
                 preferences.getBoolean("cpu priority", false),
+                preferences.getBoolean("huge pages", false),
                 preferences.getBoolean("keep screen on", false),
             )
         }

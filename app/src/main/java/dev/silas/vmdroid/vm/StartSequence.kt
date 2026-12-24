@@ -4,7 +4,7 @@ import dev.silas.vmdroid.avf.GpuBackend
 import dev.silas.vmdroid.link.DiskResult
 
 /** The disk could not be opened. That is no fault of the GPU mode, so no other one is tried. */
-class DiskProblem(message: String, cause: Throwable? = null) : Exception(message, cause)
+class DiskProblem(message: String, cause: Throwable? = null, val vmEnded: Boolean = false) : Exception(message, cause)
 
 /**
  * The decisions of one start, which may boot the VM several times to find a GPU mode that works.
@@ -22,6 +22,8 @@ class StartSequence(
     private val log: (String) -> Unit,
     /** Milliseconds of a clock that never goes back. */
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Runs for each boot that failed before Linux was up, unless the person stopped it. */
+    private val onNotUp: () -> Unit = {},
 ) {
     /** When the guest last opened the disk. Null before. */
     private var openedAt: Long? = null
@@ -44,13 +46,16 @@ class StartSequence(
             val outcome = try {
                 boot(backend)
             } catch (e: DiskProblem) {
-                return if (stopped()) null else e.message
+                if (stopped()) return null
+                if (e.vmEnded) onNotUp()
+                return e.message
             } catch (e: Exception) {
                 failure = e.message ?: e.toString()
                 log("start failed: $failure")
                 Outcome.NOT_ANSWERED
             }
             if (stopped()) return null
+            if (!outcome.answered) onNotUp()
             // Never followed by another boot, not even while the keys are still there: a restart from inside Linux
             // needs the person again. It says nothing about the GPU mode either.
             if (outcome.byLinux) return if (outcome.answered) null else NOT_UP
@@ -85,10 +90,11 @@ class StartSequence(
                 if (stopped()) return false
                 // The key was sent, so the disk may be half formatted: another boot could not go on from there.
                 if (how is DiskOpen.Install && result.keySent) {
-                    throw DiskProblem("The VM stopped while it installed Linux. Linux has to be installed again. See the log.")
+                    val problem = "The VM stopped while it installed Linux. Linux has to be installed again. See the log."
+                    throw DiskProblem(problem, vmEnded = true)
                 }
                 // The guest was busy with an update, so the GPU mode did not keep it from starting.
-                if (result.working) throw DiskProblem("The VM stopped before the Linux disk was open. See the log.")
+                if (result.working) throw DiskProblem("The VM stopped before the Linux disk was open. See the log.", vmEnded = true)
                 return false
             }
             DiskResult.Opened -> Unit

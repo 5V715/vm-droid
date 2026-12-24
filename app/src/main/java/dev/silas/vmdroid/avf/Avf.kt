@@ -88,6 +88,8 @@ data class VmSpec(
     val displaySize: Long,
     /** Asks Android for priority for the VM's CPUs, where it has a switch for that. */
     val cpuPriority: Boolean = false,
+    /** Asks Android to back the VM's memory with huge pages, where it has a switch for that. */
+    val hugePages: Boolean = false,
 ) {
     private val displayOffsetMib = memoryMib - TOP_GAP_MIB - (displaySize shr 20).toInt()
 
@@ -117,6 +119,12 @@ data class VmSpec(
         /** crosvm keeps the device tree in the last 2 MiB of RAM. */
         const val TOP_GAP_MIB = 4
     }
+}
+
+/** Whether the VM is to be run with [switch]. */
+private fun VmSpec.asks(switch: VmSwitch) = when (switch) {
+    VmSwitch.CPU_PRIORITY -> cpuPriority
+    VmSwitch.HUGE_PAGES -> hugePages
 }
 
 /**
@@ -159,22 +167,24 @@ class Avf(private val context: Context) {
     )
 
     /**
-     * Whether this Android is known to have no switch for the priority of the VM's CPUs, neither in the builder nor in
-     * the raw config. Without the hidden API exemption both look missing too, so then it is not known.
+     * Whether this Android is known to lack [switch], both in the builder and in the raw config. Without the hidden
+     * API exemption both look missing too, so then it is not known.
      */
-    fun lacksCpuPriority(): Boolean = hiddenApiAllowed() && runCatching {
-        cpuPriorityMethod(Class.forName("$PACKAGE.VirtualMachineConfig\$Builder")) == null &&
-            rawPriorityField(Class.forName(RAW_CONFIG)) == null
+    internal fun lacks(switch: VmSwitch): Boolean = hiddenApiAllowed() && runCatching {
+        switchMethod(switch, Class.forName("$PACKAGE.VirtualMachineConfig\$Builder")) == null &&
+            rawSwitchField(switch, Class.forName(RAW_CONFIG)) == null
     }.getOrDefault(false)
 
     /** Creates and boots the VM. Blocks, so call it off the main thread. */
     fun start(spec: VmSpec, onEvent: (String) -> Unit): RunningVm {
         val manager = manager ?: throw AvfException("This phone has no Android Virtualization Framework")
-        val (config, priorityByBuilder) = buildConfig(spec)
+        val (config, byBuilder) = buildConfig(spec)
         val hook = MemoryHook.install()
         hook.region = spec
-        // Before the service gets the config, so that its line precedes a failure that Android reports from there.
-        hook.editRawConfig = { raw -> askRawConfig(raw, spec.cpuPriority, priorityByBuilder, onEvent) }
+        // Before the service gets the config, so that their lines precede a failure that Android reports from there.
+        hook.editRawConfig = { raw ->
+            VmSwitch.entries.forEach { askRawConfig(raw, it, spec.asks(it), byBuilder[it], onEvent) }
+        }
         // AVF stores the config under the VM's name. The disks are our own files and are not affected.
         runCatching { call(manager, "delete", VM_NAME) }
         val vm = call(manager, "create", VM_NAME, config) ?: throw AvfException("AVF returned no VM")
@@ -196,8 +206,8 @@ class Avf(private val context: Context) {
         return RunningVm(vm, stopReason)
     }
 
-    /** The config, and what came of asking its builder for the priority: null if that was not tried. */
-    private fun buildConfig(spec: VmSpec): Pair<Any, Result<Unit>?> {
+    /** The config, and what came of asking its builder for the switches that [spec] wants and it has. */
+    private fun buildConfig(spec: VmSpec): Pair<Any, Map<VmSwitch, Result<Unit>>> {
         val image = newBuilder("VirtualMachineCustomImageConfig\$Builder")
         call(image, "setName", VM_NAME)
         call(image, "setKernelPath", spec.kernel.path)
@@ -220,10 +230,10 @@ class Avf(private val context: Context) {
         call(config, "setDebugLevel", configClass.getField("DEBUG_LEVEL_FULL").getInt(null))
         call(config, "setVmOutputCaptured", true)
         call(config, "setCustomImageConfig", call(image, "build"))
-        val priority = if (!spec.cpuPriority) null else cpuPriorityMethod(config.javaClass)?.let { method ->
-            runCatching<Unit> { method.invoke(config, true) }
-        }
-        return call(config, "build")!! to priority
+        val asked = VmSwitch.entries.filter(spec::asks).mapNotNull { switch ->
+            switchMethod(switch, config.javaClass)?.let { switch to runCatching<Unit> { it.invoke(config, true) } }
+        }.toMap()
+        return call(config, "build")!! to asked
     }
 
     private fun gpuConfig(backend: GpuBackend): Any? {

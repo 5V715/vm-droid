@@ -7,9 +7,11 @@ import android.system.Os
 import android.system.OsConstants
 import dev.silas.vmdroid.avf.Avf
 import dev.silas.vmdroid.avf.GpuBackend
+import dev.silas.vmdroid.avf.HUGE_PAGES_FAILED
 import dev.silas.vmdroid.avf.RunningVm
 import dev.silas.vmdroid.avf.VmSpec
-import dev.silas.vmdroid.avf.cpuPriorityPassedLine
+import dev.silas.vmdroid.avf.VmSwitch
+import dev.silas.vmdroid.avf.passedOnLine
 import dev.silas.vmdroid.display.SharedFramebuffer
 import dev.silas.vmdroid.files.AndroidTree
 import dev.silas.vmdroid.files.FileServer
@@ -51,6 +53,7 @@ data class DisplayMode(val width: Int, val height: Int, val fps: Int)
 
 data class VmSettings(
     val graphics: GraphicsChoice, val memoryMib: Int, val keyboardLayout: String, val diskGib: Int, val cpuPriority: Boolean,
+    val hugePages: Boolean,
 )
 
 /** What limits the lines that Linux can cause in the log. One for a whole run of the VM, with all its boots. */
@@ -141,6 +144,7 @@ class VmController(
                     candidates, keys, dataDisk, onDiskOpened,
                     onBroken = { if (settings.graphics == GraphicsChoice.AUTO) store.markBroken(it.name) },
                     stopped = { stopRequested }, ::log,
+                    onNotUp = { if (settings.hugePages) log(HUGE_PAGES_FAILED) },
                 )
                 problem = Temperature(::log).during(PhoneThermometer(context)) {
                     PhoneScreen(::log).during(PhoneDisplay(context)) {
@@ -174,9 +178,12 @@ class VmController(
         } finally {
             // Also after a normal end: Android logs there why GPU memory was refused, for example.
             Thread.sleep(SYSTEM_LOG_DELAY_MS)
-            val system = SystemLog.read(startedAt, keepArguments = settings.cpuPriority)
+            val switches = listOfNotNull(
+                VmSwitch.CPU_PRIORITY.takeIf { settings.cpuPriority }, VmSwitch.HUGE_PAGES.takeIf { settings.hugePages },
+            )
+            val system = SystemLog.read(startedAt, keepArguments = switches.isNotEmpty())
             system.forEach { log("system: $it") }
-            if (settings.cpuPriority) cpuPriorityPassedLine(system)?.let(::log)
+            switches.forEach { switch -> passedOnLine(switch, system)?.let(::log) }
         }
     }
 
@@ -194,7 +201,7 @@ class VmController(
         val running = avf.start(
             VmSpec(
                 image.kernel, image.initrd, image.disk, dataDisk.file, settings.memoryMib, backend,
-                settings.keyboardLayout, memory.descriptor, SharedFramebuffer.SIZE, settings.cpuPriority,
+                settings.keyboardLayout, memory.descriptor, SharedFramebuffer.SIZE, settings.cpuPriority, settings.hugePages,
             ),
             ::log,
         )

@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import dev.silas.vmdroid.MainActivity
+import dev.silas.vmdroid.avf.VmSwitch
 import dev.silas.vmdroid.input.KeyCodes
 import dev.silas.vmdroid.vm.GraphicsChoice
 import dev.silas.vmdroid.vm.SettingsStore
@@ -65,11 +66,16 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
             OutlinedButton(store::forgetBroken, enabled = off) { Text("Try failed GPU modes again") }
         }
         Choice("Memory", SettingsStore.MEMORY_CHOICES, settings.memoryMib, off, { "${it / 1024} GiB" }) { store.update { copy(memoryMib = it) } }
-        val lacksPriority = remember { activity.vmDroid.avf.lacksCpuPriority() }
+        val lacking = remember { VmSwitch.entries.filter(activity.vmDroid.avf::lacks) }
         SwitchSetting(
             "Give Linux's CPUs priority (experimental)", "Asks Android to run the VM's CPUs at full speed. Uses more battery.",
-            settings.cpuPriority, off, lacksPriority,
+            settings.cpuPriority, off, VmSwitch.CPU_PRIORITY in lacking,
         ) { store.update { copy(cpuPriority = it) } }
+        SwitchSetting(
+            "Use huge pages for Linux's memory (experimental)",
+            "Asks Android to back the VM's memory with large pages. May make Linux faster; may fail to start on some phones.",
+            settings.hugePages, off, VmSwitch.HUGE_PAGES in lacking,
+        ) { store.update { copy(hugePages = it) } }
         SwitchSetting(
             "Keep the screen on while a browser is connected (experimental)",
             "Android runs Linux faster while the phone's screen is on. The screen is dimmed. Uses more battery.",
