@@ -221,11 +221,41 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
   guest stays as it is; `framebuffer.c` only also reports the frames' size. Frames are produced only
   when the guest's frame counter advances. While the picture is still, the current frame is repeated
   about once a second, so that a frame dropped by the encoder or the network cannot stay missing; a
-  still desktop sends nearly nothing. H.264 from the hardware encoder
+  still desktop sends nearly nothing. H.264 (or the codec of the setting
+  below) from the hardware encoder
   (`HardwareVideoEncoderFactory`); if the phone offers none, the app says so instead of encoding in
   software. Up to 60 fps. Bitrate adapts, 2 to 20 Mbit/s, starting at 8. Content hint "detail" in the
   browser and degradation preference "maintain resolution" on the phone, because text matters more
   than smooth motion.
+- **Video codec:** an app setting, "Video codec": H.264 (default), AV1, HEVC (H.265), VP9. It can be changed while
+  Linux runs and is read for each new browser connection ("Applies when a browser connects next."). A codec without a
+  hardware encoder is greyed out with "No hardware encoder on this phone.", one that the library cannot drive with
+  "Not supported by this app's video library." (none at present).
+  - **The library** (spike, from the bytecode and native strings of `io.github.webrtc-sdk:android:150.7871.10`; nothing
+    was run): `VideoCodecMimeType` is VP8, VP9, H264, AV1, H265, and `HardwareVideoEncoderFactory.getSupportedCodecs`
+    goes through all five. For each it takes the first encoder of `MediaCodecList(ALL_CODECS)` that has the type, one
+    of its YUV colour formats, and, from Android 10 on, `isHardwareAccelerated()`. Vendor name prefixes and per-codec
+    SDK levels count only below Android 10 (there AV1 is never offered), so not with this app's minSdk. H.264 alone
+    also gets a High profile entry, only for `OMX.Exynos.` names. The native library has the H.265, AV1 and VP9 RTP
+    packetizers, and the Java encoder keeps the parameter sets for H.265 as for H.264. The library goes by Android's
+    flag and no name, so the app also gives it a filter that leaves out software-only encoders and the names
+    `c2.android.*` and `OMX.google.*`. What the factory offers is asked once per app process.
+  - **Choice:** the page's offer has all the browser's codecs. The phone takes the other video codecs (and their RTX)
+    out of the **offer** before libwebrtc reads it, leaving `red`, `ulpfec` and `flexfec-03`, so that libwebrtc's own
+    answer, which is not edited for this, can only name the chosen one. `RtpTransceiver.setCodecPreferences` exists in
+    the library and was not used: the text of the offer can be tested on the JVM, the native call cannot. The answer
+    is then checked to send that codec.
+  - **Fallback, never silent:** a browser that does not offer the chosen codec gets H.264, the Log says `Video codec:
+    this browser does not offer <codec>, using H.264`, and the page gets 43 VIDEO_FALLBACK on `control` when it opens
+    (`u8`: 1 AV1, 2 HEVC, 3 VP9) and shows "This browser cannot play <codec>. The picture uses H.264." Without H.264
+    in the offer too, the error is the one of H.264. A chosen codec that the phone cannot encode (which the settings
+    do not let one choose) is an error.
+  - **Failure:** `FALLBACK_SOFTWARE` from the encoder, or (not for H.264, which is left as it was) no encoder made at
+    all, gives `Video encoder for <codec> failed` and an error to the browser. No other codec is tried. The same goes
+    for a browser that offers the codec only with a profile that the phone does not send: the answer has no picture.
+  - The Log has `Video codec: <codec>` and then `Video encoder: <name>` for each connection. Bitrates are the same
+    for all codecs. The page's statistics show the codec, from the `mimeType` of the browser's `codec` report.
+    Only H.264 has been seen to work on a phone (Pixel 9a).
 - **Size:** the page sends its window size times the device pixel ratio, rounded to even numbers and
   capped (default 1920x1200, setting up to 3840x2160). The app sends glass-vm's STOP and START with
   the new size, at most twice a second while the window is being resized. The video element letterboxes
@@ -381,7 +411,7 @@ guess is that Android slows the VM while the phone's screen is off. It is not sh
   middle mouse button pastes what is selected).
 - **Page layout:** the video fills the window. A small handle at the top edge opens the toolbar:
   full screen, pointer mode, special keys, soft keyboard, clipboard, smooth playback, statistics
-  (resolution, fps, dropped frames, bitrate, the delay of each stage), Log out.
+  (resolution, codec, fps, dropped frames, bitrate, the delay of each stage), Log out.
 
 ### Security summary
 

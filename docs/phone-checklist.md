@@ -58,6 +58,25 @@ browser on the same Wi-Fi.
 27. [ ] Choose a shared folder in Settings; its files are in `~/Android` in Linux.
 28. [ ] Last, because it erases everything: Settings, "Reinstall Linux", type `erase`. The next start shows a new recovery key and installs.
 
+## Video codecs
+
+Only H.264 has been seen to work on a phone. For each codec: choose it in Settings, "Video codec" (Linux can keep
+running), then reload the page. Run the same things each time, for example scroll a long page of small text and a
+terminal. Note which choices are greyed out, with which line.
+
+- [ ] H.264 (default): the Log has `Video codec: H.264`, then `Video encoder: c2.exynos.h264.encoder` on the Pixel 9a;
+      the toolbar's statistics show `H.264` next to the size. Note how sharp text stays while scrolling and the
+      kbit/s of the `Stream:` lines, to compare the others with.
+- [ ] AV1: the Log has `Video codec: AV1` and `Video encoder:` with the encoder's name (note it); the statistics show
+      `AV1`. Compare the sharpness of scrolling text and the `Stream:` line's kbit/s.
+- [ ] HEVC (H.265), with a browser that can play it: the same with `HEVC (H.265)`.
+- [ ] VP9: the same with `VP9`.
+- [ ] A browser that cannot play the chosen codec (for example HEVC in Firefox): the toolbar opens with "This browser
+      cannot play HEVC (H.265). The picture uses H.264.", the picture comes, the Log has `Video codec: this browser
+      does not offer HEVC (H.265), using H.264` and then `Video codec: H.264`.
+- [ ] If a codec gives no picture or an error: note what the page says and the Log's lines from `Video codec:` on
+      (such as `Video encoder for <codec> failed`), also the desktop's size.
+
 ## Single checks
 
 - [ ] `adb shell run-as dev.silas.vmdroid ls` is refused ("package not debuggable").
