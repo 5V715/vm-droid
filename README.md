@@ -200,7 +200,7 @@ Text only, up to 1 MiB.
 
 ## Settings
 
-Change them while Linux is off.
+Change them while Linux is off. Only *Keep the screen on* can also be changed while Linux runs.
 
 - **Graphics:** *Automatic* tries the GPU modes in turn and remembers which ones fail, until Android
   is updated or you import an image. **Try failed GPU modes again** forgets them too. You can also
@@ -221,6 +221,19 @@ Change them while Linux is off.
   `Android passed the priority on`, `Android did not pass the priority on` or
   `could not tell whether Android passed the priority on` (the line that would show it was cut). To see what it does, compare the Log's
   `Stream:` lines and the frame rate in Linux with it off and on.
+- **Keep the screen on while a browser is connected (experimental):** off by default. While it is on, a browser is
+  connected and VM Droid is in front, the screen does not turn off, the screen is black and at its lowest brightness,
+  with one line of grey text. A touch shows the app again at normal brightness, until 10 seconds after the last touch;
+  the touch that wakes it does nothing else. It uses more battery than a screen that is off. **The phone does not lock
+  itself meanwhile**, so anyone who picks it up can use it. When another app is in front, the notification says
+  "Open VM Droid to keep the screen on". The idea is that Android slows the VM while the screen is off. **It is not
+  proven on a phone** that the screen changes how fast Linux runs. The Log's `Phone screen: on` / `Phone screen: off`
+  lines, which come with the setting off too, are there to find out.
+- **Use huge pages for Linux's memory (experimental):** off by default. Asks Android to back the VM's memory with
+  large pages, through the builder's switch and the raw configuration, whichever Android has (greyed out if it has
+  neither). It may make Linux faster, and the VM may fail to start with it: then turn it off. **It is not proven on a
+  phone** that Android honours it or that it changes anything. For each start the Log says what was asked, and after
+  that VM has ended, if Android's system log had crosvm's arguments, whether crosvm got `--hugepages`.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
 - **Disk size:** 8, 16 (default), 32 or 64 GiB, before the install only. Only what is used takes space.
@@ -365,6 +378,12 @@ certificate fingerprint, and the names of the phone's network interfaces. While 
 the phone is ("Phone temperature: …"), and while a browser is connected which way the stream takes ("Stream path: …", "Stream
 path keeps changing") and how it is doing ("Stream: …", "Stream changed: …", "Stream is slow: …", "Stream recovered: …").
 Of addresses, these lines contain only private ones of the local network, the phone's and the browser's.
+
+Every line starts with a time: the minutes and seconds since the run's first line (`02:07`, and `125:07` after two
+hours), or the time of day (`14:32:01`) for a line that is not part of a run, such as an image import. This text
+quotes lines without it. While the VM runs, the Log also says whether the phone's screen is on (`Phone screen: on`,
+`Phone screen: off`; the always-on display counts as off), and when the app keeps it on (`Screen: kept on (dimmed)`,
+`Screen: no longer kept on`).
 
 Read it before you paste it somewhere. It has the addresses of the phone's local networks, and **on
 Wi-Fi with public IPv6 that includes a public address**. Addresses of mobile data and VPN interfaces

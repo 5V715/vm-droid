@@ -95,6 +95,26 @@ browser on the same Wi-Fi.
       `Linux's CPUs: Android did not pass the priority on` or
       `Linux's CPUs: could not tell whether Android passed the priority on` (the arguments' line was cut). Whether
       Android 17 honours the switch is not known: note which line it is, or that there is none.
+- [ ] Screen and speed, part 1, with "Keep the screen on while a browser is connected (experimental)" off: connect a
+      browser and run a program in Linux that keeps moving (`vblank_mode=0 es2gears_wayland`). Turn the phone's screen
+      off for a minute, on for a minute, and off and on once more. In the Log, compare the frame rates in the `Stream:`
+      lines, and those the program prints, around the `Phone screen: off` and `Phone screen: on` lines (each line starts
+      with the time since the start). Note both rates, or that there is no difference. Also note what a notification
+      that lights the screen does, and whether the Log says `Phone screen: on` for it.
+- [ ] Screen and speed, part 2, with the setting on (it can be turned on while Linux runs): with the browser connected and
+      VM Droid in front, the screen turns black with one grey line and does not turn off past the screen time-out; the
+      Log says `Screen: kept on (dimmed)`. Run the same program and note the rate. A touch shows the app at normal
+      brightness without pressing what was under the finger, and 10 seconds after the last touch it is black again. With
+      another app in front the notification says "Open VM Droid to keep the screen on"; back in VM Droid it is black
+      again. Disconnect the browser: the screen is normal again, the Log says `Screen: no longer kept on`, and the screen
+      turns off as usual. Turn the screen off with the power button while connected: note whether the rate drops.
+- [ ] Huge pages: with Linux off, turn on "Use huge pages for Linux's memory (experimental)" (if greyed out, note that).
+      Start Linux: the Log has `Linux's memory: huge pages asked for` (or `… this Android has no huge-pages switch`, or
+      `… Android refused huge pages (…)`); note it. If the start fails, note
+      `Linux's memory: the start failed with huge pages on — turn the setting off if this repeats` and the lines before
+      it, turn the setting off (and tap "Try failed GPU modes again" if Graphics is Automatic). After shutting down, note
+      which of `Linux's memory: Android passed huge pages on`, `… did not pass huge pages on` or
+      `… could not tell whether Android passed huge pages on` it is. Compare the rate with the setting off.
 - [ ] The data disk file grows with what Linux stores and shrinks again after deleting files in Linux (discard through crosvm).
 - [ ] Optional, informational: a DNS-SD browser on the same Wi-Fi shows the `_https._tcp` service "vm-droid".
 - [ ] The web server starts on the phone and a browser on the same network gets the page over HTTPS (Ktor, Netty and the certificate are only tested on a desktop JVM).

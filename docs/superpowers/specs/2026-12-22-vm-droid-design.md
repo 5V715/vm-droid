@@ -324,6 +324,26 @@ the raw config have.
 
 Unproven on a phone: whether Android 17 honours the field, and whether the flag changes anything.
 
+### Screen on, huge pages and the Log's times (experimental)
+
+On the Pixel 9a the same program in Linux ran several times faster for some seconds than the rest of the time. The
+guess is that Android slows the VM while the phone's screen is off. It is not shown.
+
+- **Keep the screen on while a browser is connected:** off by default, changeable at any time (so Settings is reachable
+  while Linux runs, with the VM's settings disabled). With the setting on, a browser connected and the activity in
+  front, the app's window has `FLAG_KEEP_SCREEN_ON`, brightness 0.01 and a black surface over everything, for the
+  OLED panel. A touch brings normal brightness and the app back until 10 seconds after the last touch; a gesture that
+  starts on the black surface reaches nothing under it. The system's brightness setting is not touched. The phone does
+  not lock meanwhile. With another app in front, the notification asks to open VM Droid.
+- **The screen in the Log:** `Phone screen: on/off`, from the state of the default display (`DisplayManager`, no
+  permission), at the start of a run and on every change while it runs, with the setting off too.
+- **Huge pages:** a VM setting, off by default, handled like the CPU priority: `setShouldUseHugepages` where the
+  builder has it, the raw config's `hugePages` where it has that, and a line on whether crosvm got `--hugepages`. A
+  boot with it on that ends before Linux is up also says so. There is no retry without it. Such a boot counts for
+  the GPU fallback like any other.
+- **Times:** every line of the app's Log starts with `mm:ss ` since the run's first line, or with `HH:mm:ss ` outside a
+  run. Android's system log gets the lines without it.
+
 ### Input and clipboard
 
 - One ordered, reliable data channel `control` carries glass-vm's control messages unchanged in
