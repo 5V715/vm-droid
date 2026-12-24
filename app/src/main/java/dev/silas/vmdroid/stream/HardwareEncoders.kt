@@ -1,32 +1,53 @@
 package dev.silas.vmdroid.stream
 
+import android.media.MediaCodecInfo
 import org.webrtc.EglBase
 import org.webrtc.HardwareVideoEncoderFactory
+import org.webrtc.Predicate
 import org.webrtc.VideoCodecInfo
 import org.webrtc.VideoCodecStatus
 import org.webrtc.VideoEncoder
 import org.webrtc.VideoEncoderFactory
 import org.webrtc.VideoFrame
 
-/** The phone's hardware H.264 encoder and nothing else: no other codec, and no software to fall back to. */
-internal class HardwareH264(eglContext: EglBase.Context, private val log: (String) -> Unit) : VideoEncoderFactory {
-    private val hardware = HardwareVideoEncoderFactory(eglContext, false, true)
-    private val codecs = hardware.supportedCodecs.filter { it.name == H264 }.toTypedArray()
+/**
+ * The phone's hardware encoders for the codecs of [VideoCodec] and nothing else: no software encoder, and none to
+ * fall back to. Which of them a connection uses is up to its offer, see [VideoSdp]; this then makes no other.
+ */
+internal class HardwareEncoders(eglContext: EglBase.Context, private val log: (String) -> Unit) : VideoEncoderFactory {
+    private val hardware = factory(eglContext)
+
+    // Asked for here, so that a failure shows as libwebrtc not starting, and not inside one of its calls.
+    private val codecs = supported
 
     /** Told, on libwebrtc's thread, when an encoder made after this was set does not work. */
     @Volatile
     var onFailure: () -> Unit = {}
 
+    /** The connection's codec, and whether its encoder has been named in the log. */
+    @Volatile
+    private var codec = VideoCodec.H264
+
     @Volatile
     private var named = false
 
-    val available get() = codecs.isNotEmpty()
+    /** To be called before each connection. */
+    fun expect(codec: VideoCodec) {
+        this.codec = codec
+        named = false
+    }
 
+    // All of them, whatever the setting is: libwebrtc asks once, and the setting can change while the app runs.
     override fun getSupportedCodecs(): Array<VideoCodecInfo> = codecs
 
     override fun createEncoder(info: VideoCodecInfo): VideoEncoder? {
-        if (info.name != H264) return null
-        val encoder = hardware.createEncoder(info) ?: return null
+        if (info.name != codec.sdpName) return null
+        val encoder = hardware.createEncoder(info)
+        if (encoder == null) {
+            // Otherwise there would be no picture, and nobody would know why. H.264 is left as it always was.
+            if (codec != VideoCodec.H264) onFailure()
+            return null
+        }
         if (!named) log("Video encoder: ${encoder.implementationName}")
         named = true
         return Watched(encoder, onFailure)
@@ -60,7 +81,24 @@ internal class HardwareH264(eglContext: EglBase.Context, private val log: (Strin
         override fun getEncoderInfo(): VideoEncoder.EncoderInfo = encoder.encoderInfo
     }
 
-    private companion object {
-        const val H264 = "H264"
+    companion object {
+        /**
+         * The library takes an encoder that Android calls hardware accelerated, whatever its name. Android's own
+         * software encoders are not to be taken even if one of them were called that.
+         */
+        private fun factory(eglContext: EglBase.Context?) = HardwareVideoEncoderFactory(
+            eglContext, false, true,
+            Predicate<MediaCodecInfo> { !it.isSoftwareOnly && !softwareEncoderName(it.name) },
+        )
+
+        /** What the library's factory offers on this phone. Needs no native code, and is asked once. */
+        private val supported: Array<VideoCodecInfo> by lazy {
+            factory(null).supportedCodecs.filter { info -> VideoCodec.entries.any { it.sdpName == info.name } }.toTypedArray()
+        }
+
+        /** The codecs that the phone has a hardware encoder for. */
+        val available: Set<VideoCodec> by lazy {
+            VideoCodec.entries.filterTo(mutableSetOf()) { codec -> supported.any { it.name == codec.sdpName } }
+        }
     }
 }

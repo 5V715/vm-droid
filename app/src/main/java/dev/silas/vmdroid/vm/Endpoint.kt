@@ -84,7 +84,10 @@ class Endpoint(private val context: Context, private val vm: VmController, setti
 
     /** Null if it cannot even be made. The VM and the web server run without it. */
     private val peer: Peer? = try {
-        Peer(context, vm.framebuffer, mic, { turn.act(Unit) { vm.setDisplay(null) } }, TurnBridge(turn, control), network, vm::log)
+        Peer(
+            context, vm.framebuffer, mic, { turn.act(Unit) { vm.setDisplay(null) } }, TurnBridge(turn, control), network,
+            { settings.current.value.videoCodec }, vm::log,
+        )
     } catch (e: RuntimeException) {
         noPeer(e)
     } catch (e: LinkageError) {

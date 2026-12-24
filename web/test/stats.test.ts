@@ -60,3 +60,18 @@ test("without a transport entry the succeeded nominated pair counts", () => {
     state: "succeeded" } as never);
   expect(new StatsMeter().update(entries, null)?.network).toBe(20);
 });
+
+test("the codec in use is read from the stream's own codec entry and shown next to the size", () => {
+  const [video, ...rest] = report(1000, 0, 0);
+  const entries = [
+    { ...video, codecId: "c2" }, ...rest,
+    { type: "codec", id: "c1", mimeType: "video/VP8" },
+    { type: "codec", id: "c2", mimeType: "video/H265" },
+  ];
+  const stats = new StatsMeter().update(entries, null);
+  expect(stats?.codec).toBe("HEVC (H.265)");
+  expect(describeStats(stats)).toContain("1920 × 1080 · HEVC (H.265) · ");
+  // Without one that says, nothing stands there.
+  expect(new StatsMeter().update(report(1000, 0, 0), null)).not.toHaveProperty("codec");
+  expect(new StatsMeter().update([{ ...video, codecId: "gone" }, ...rest], null)).not.toHaveProperty("codec");
+});

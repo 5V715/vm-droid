@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
 import dev.silas.vmdroid.input.KeyCodes
+import dev.silas.vmdroid.stream.VideoCodec
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
@@ -26,6 +27,8 @@ data class Settings(
     val hugePages: Boolean = false,
     /** Keeps the phone's screen on, dimmed, while a browser is connected. Not a setting of the VM. */
     val keepScreenOn: Boolean = false,
+    /** What the picture is encoded in, from the next browser connection on. Not a setting of the VM. */
+    val videoCodec: VideoCodec = VideoCodec.H264,
 ) {
     val vm get() = VmSettings(graphics, memoryMib, layout, diskGib, cpuPriority, hugePages)
 }
@@ -50,6 +53,7 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
             putBoolean("cpu priority", new.cpuPriority)
             putBoolean("huge pages", new.hugePages)
             putBoolean("keep screen on", new.keepScreenOn)
+            putString("video codec", new.videoCodec.name)
         }
     }
 
@@ -88,6 +92,7 @@ class SettingsStore(context: Context, private val diskInstalled: () -> Boolean) 
                 preferences.getBoolean("cpu priority", false),
                 preferences.getBoolean("huge pages", false),
                 preferences.getBoolean("keep screen on", false),
+                VideoCodec.entries.find { it.name == preferences.getString("video codec", null) } ?: VideoCodec.H264,
             )
         }
 

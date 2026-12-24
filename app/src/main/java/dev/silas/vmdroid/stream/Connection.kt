@@ -68,6 +68,9 @@ internal class Connection(
     // Not read anew for each candidate: that can fail, and then the candidate would be lost.
     private val local = LocalCandidates(network::isLocal)
     private var closed = false
+
+    /** Set by [accept], before anything that reads it. */
+    private var choice = CodecChoice(VideoCodec.H264)
     private var channel: DataChannel? = null
     private var channelOpen = false
     private val micWanted = MicWanted(::onThread) { deliver(listOf(it)) }
@@ -97,14 +100,24 @@ internal class Connection(
     @Volatile
     private var flooded = false
 
-    fun accept(offer: String) = guarded {
+    fun accept(offer: String, choice: CodecChoice) = guarded {
+        this.choice = choice
         // Before anything can be received. libwebrtc should then open no output at all, and still hand the browser's
         // microphone to its sink: a timer of its own asks for the sound every 10 ms instead of the speaker. That is
         // read from its code and not confirmed on a phone; docs/phone-checklist.md has the check with dumpsys.
         peer.setAudioPlayout(false)
-        engine.encoders.onFailure = { onThread { onEnd(this, "The phone's hardware H.264 encoder failed.") } }
+        val codec = choice.codec.label
+        engine.encoders.expect(choice.codec)
+        engine.encoders.onFailure = {
+            onThread {
+                log("Video encoder for $codec failed")
+                onEnd(this, "The phone's hardware $codec encoder failed.")
+            }
+        }
         val taken = Description(onSet = ::answer, failure = "The browser's offer could not be used.")
-        peer.setRemoteDescription(taken, SessionDescription(SessionDescription.Type.OFFER, offer))
+        // With an error the offer goes in as it came, so that what else is wrong with it is said first.
+        val sdp = if (choice.error == null) VideoSdp.only(offer, choice.codec) else offer
+        peer.setRemoteDescription(taken, SessionDescription(SessionDescription.Type.OFFER, sdp))
     }
 
     fun add(candidate: Signal.Candidate) = guarded {
@@ -121,6 +134,7 @@ internal class Connection(
         val transceivers = peer.transceivers
         val video = transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
             ?: return onEnd(this, "The browser asked for no picture.")
+        choice.error?.let { return onEnd(this, it) }
         video.sender.setTrack(track, false)
         // Must differ from the sound's, or browsers hold the picture back to match it, see StreamIds.
         video.sender.streams = listOf(StreamIds.PICTURE)
@@ -153,7 +167,9 @@ internal class Connection(
 
     // The sender is handed on because asking for the transceivers again disposes it.
     private fun apply(answer: SessionDescription, sender: RtpSender) {
-        if (!SignalMessages.sendsH264(answer.description)) return onEnd(this, "This browser cannot show the phone's H.264 video.")
+        if (!SignalMessages.sends(answer.description, choice.codec)) {
+            return onEnd(this, "This browser cannot show the phone's ${choice.codec.label} video.")
+        }
         // First, because applying it starts the search for candidates, which must come later.
         send(SignalMessages.answer(local.filter(answer.description)))
         peer.setLocalDescription(Description(onSet = { applied(sender) }), answer)
@@ -251,6 +267,8 @@ internal class Connection(
             DataChannel.State.OPEN -> if (!channelOpen) {
                 channelOpen = true
                 bridge.onOpen(micWanted::set, guestText::set)
+                // Nothing else waits yet, so it is taken.
+                choice.notice?.let { deliver(listOf(videoFallback(it))) }
             }
             // The page is gone; the connection itself would notice only seconds later.
             DataChannel.State.CLOSING, DataChannel.State.CLOSED -> onEnd(this, null)

@@ -24,6 +24,9 @@ export const MIC_WANTED = 39;
 /** To the phone: one byte, whether this computer's microphone is on (1) or not (0). */
 export const MIC_STATE = 40;
 
+/** From the phone: one byte, the video codec that it wanted to send and the browser did not offer, see codec.ts. */
+export const VIDEO_FALLBACK = 43;
+
 /** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
 export const CLIPBOARD_LIMIT = 1024 * 1024;
 export const CLIPBOARD_PART_SIZE = 48 * 1024;

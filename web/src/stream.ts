@@ -30,7 +30,10 @@ export function parseSignal(text: string): Signal | null {
   return null;
 }
 
-/** H.264 first, the only thing the phone sends. Null if the browser has none. */
+/**
+ * H.264 first, which the phone sends unless its settings ask for another codec; the phone then picks that one out of
+ * the offer, wherever it stands. Null if the browser has no H.264.
+ */
 export function preferH264(codecs: RTCRtpCodec[]): RTCRtpCodec[] | null {
   const h264 = (codec: RTCRtpCodec) => codec.mimeType.toLowerCase() === "video/h264";
   if (!codecs.some(h264)) return null;

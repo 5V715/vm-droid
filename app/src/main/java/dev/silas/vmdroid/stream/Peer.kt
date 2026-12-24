@@ -28,6 +28,8 @@ class Peer(
     private val bridge: ControlBridge,
     /** The one by which the web server answers, so that both go by the same addresses. */
     private val network: LocalNetwork,
+    /** The codec that the settings ask for, read for each connection. */
+    private val videoCodec: () -> VideoCodec,
     private val log: (String) -> Unit,
 ) : Signalling {
     private val context = context.applicationContext
@@ -119,9 +121,15 @@ class Peer(
 
     private fun connect(offer: String) {
         disconnect()
+        val choice: CodecChoice
         try {
             val engine = engine ?: StreamEngine(context, sound, log).also { engine = it }
-            if (!engine.encoders.available) return fail("This phone offers no hardware H.264 encoder.")
+            val chosen = videoCodec()
+            choice = chooseCodec(chosen, HardwareEncoders.available, VideoSdp.offered(offer))
+            // Without its encoder there is nothing to set up. What the browser lacks, its answer is left to show.
+            if (choice.codec !in HardwareEncoders.available) return fail(checkNotNull(choice.error))
+            choice.notice?.let { log("Video codec: this browser does not offer ${it.label}, using ${choice.codec.label}") }
+            if (choice.error == null) log("Video codec: ${choice.codec.label}")
             connection = Connection(
                 engine, framebuffer, mic, stopDisplay, sound, bridge, network, handler, send, log, { mutableStats.value = it }, ::ended,
             )
@@ -131,7 +139,7 @@ class Peer(
             // Its native library does not load on this phone.
             return notStarted(e)
         }
-        connection?.accept(offer)
+        connection?.accept(offer, choice)
     }
 
     private fun notStarted(problem: Throwable) {

@@ -54,13 +54,15 @@ object SignalMessages {
 
     fun error(message: String): String = JSONObject().put("type", "error").put("message", message).toString()
 
-    /** Whether the phone's own answer [sdp] has a picture to send, and in H.264. */
-    fun sendsH264(sdp: String): Boolean = sdp.split(SECTION).any { section ->
-        val lines = section.lines()
-        lines[0].startsWith("m=video ") && !lines[0].startsWith("m=video 0 ") &&
-            ("a=sendonly" in lines || "a=sendrecv" in lines) && lines.any(H264::matches)
+    /** Whether the phone's own answer [sdp] has a picture to send, and in [codec]. */
+    fun sends(sdp: String, codec: VideoCodec): Boolean {
+        val rtpmap = Regex("a=rtpmap:\\d+ ${codec.sdpName}/90000", RegexOption.IGNORE_CASE)
+        return sdp.split(SECTION).any { section ->
+            val lines = section.lines()
+            lines[0].startsWith("m=video ") && !lines[0].startsWith("m=video 0 ") &&
+                ("a=sendonly" in lines || "a=sendrecv" in lines) && lines.any(rtpmap::matches)
+        }
     }
 
     private val SECTION = Regex("(?m)^(?=m=)")
-    private val H264 = Regex("a=rtpmap:\\d+ H264/90000", RegexOption.IGNORE_CASE)
 }

@@ -1,5 +1,6 @@
 import { Client, type Others } from "./client";
 import { PageClipboard } from "./clipboard";
+import { videoNotice } from "./codec";
 import { Input } from "./input";
 import { linuxCode } from "./keys";
 import { PhoneReport } from "./latency";
@@ -168,7 +169,9 @@ const client = new Client(
       tellDenied();
     },
     message: (data) => {
-      if (!phoneReport.receive(data) && !microphone.receive(data)) clipboard.receive(data);
+      const notice = videoNotice(data);
+      if (notice) toolbar.notice(notice);
+      else if (!phoneReport.receive(data) && !microphone.receive(data)) clipboard.receive(data);
     },
     failed: (text) => {
       show("status", text);

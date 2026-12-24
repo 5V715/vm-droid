@@ -2,6 +2,7 @@ package dev.silas.vmdroid
 
 import dev.silas.vmdroid.stream.Signal
 import dev.silas.vmdroid.stream.SignalMessages
+import dev.silas.vmdroid.stream.VideoCodec
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,10 +63,10 @@ class SignalMessagesTest {
     }
 
     @Test
-    fun recognisesAnAnswerThatSendsH264() {
+    fun recognisesAnAnswerThatSendsTheCodec() {
         val audio = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=inactive\r\na=rtpmap:111 opus/48000/2\r\n"
         val video = "m=video 9 UDP/TLS/RTP/SAVPF 102\r\na=sendonly\r\na=rtpmap:102 H264/90000\r\n"
-        fun sends(sdp: String) = SignalMessages.sendsH264("v=0\r\n$sdp")
+        fun sends(sdp: String, codec: VideoCodec = VideoCodec.H264) = SignalMessages.sends("v=0\r\n$sdp", codec)
         assertTrue(sends(audio + video))
         assertTrue(sends(video + audio))
         assertFalse(sends(""))
@@ -73,6 +74,11 @@ class SignalMessagesTest {
         assertFalse(sends(video.replace("m=video 9", "m=video 0")))
         assertFalse(sends(video.replace("H264", "VP8")))
         assertFalse(sends(video.replace("sendonly", "inactive")))
+        // Only the codec that was asked about, by the name it has in SDP.
+        assertFalse(sends(video, VideoCodec.VP9))
+        assertTrue(sends(video.replace("H264", "H265"), VideoCodec.HEVC))
+        assertTrue(sends(video.replace("H264", "av1"), VideoCodec.AV1))
+        assertFalse(sends(video.replace("H264", "H265")))
         // Not what another section says.
         assertFalse(sends(video.replace("sendonly", "inactive") + audio.replace("inactive", "sendonly")))
     }

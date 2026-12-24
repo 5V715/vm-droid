@@ -1,10 +1,12 @@
 // The numbers in the toolbar, see latency.ts for where they come from.
 
+import { codecName } from "./codec";
 import { growth, type PhoneStats, type Sample, sample, type Stages, stages } from "./latency";
 
 export interface Stats extends Stages {
   width: number;
   height: number;
+  codec?: string;
   kbits?: number;
   limitation?: PhoneStats["limitation"];
 }
@@ -19,6 +21,8 @@ export class StatsMeter {
     const now = sample(all);
     if (!now || !video?.frameWidth) return null;
     const stats: Stats = { width: video.frameWidth, height: video.frameHeight, ...stages(this.last, now, phone) };
+    const codec = codecName(all.find((entry) => entry.type === "codec" && entry.id === video.codecId)?.mimeType);
+    if (codec) stats.codec = codec;
     const [bytes, elapsed] = [growth(this.last, now, "bytes"), growth(this.last, now, "time")];
     if (bytes !== undefined && elapsed) stats.kbits = Math.round((bytes * 8) / elapsed);
     if (phone) stats.limitation = phone.limitation;
@@ -37,7 +41,7 @@ export function describeStats(stats: Stats | null): string {
   const { limitation } = stats;
   const limited = limitation && limitation !== "none" ? ` (limited by ${limitation === "other" ? "something else" : limitation})` : "";
   return [
-    [`${stats.width} × ${stats.height}`, `${whole(stats.fps)} fps`, `${whole(stats.dropped)} dropped/s`,
+    [`${stats.width} × ${stats.height}`, ...(stats.codec ? [stats.codec] : []), `${whole(stats.fps)} fps`, `${whole(stats.dropped)} dropped/s`,
       `${whole(stats.kbits)} kbit/s`],
     [`Phone encode ${ms(stats.encode)}${limited}`, `Network round trip ${ms(stats.network)}`,
       `Browser buffer ${ms(stats.buffer)}`, `Decode ${ms(stats.decode)}`],

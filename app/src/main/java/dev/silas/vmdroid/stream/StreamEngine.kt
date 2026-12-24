@@ -39,12 +39,12 @@ internal class StreamEngine(context: Context, sound: GuestAudio, log: (String) -
 
     /** Shared by the capturer, which makes textures, and the encoder, which draws them. */
     val egl: EglBase = EglBase.create()
-    val encoders: HardwareH264
+    val encoders: HardwareEncoders
     val factory: PeerConnectionFactory
 
     init {
         try {
-            encoders = HardwareH264(egl.eglBaseContext, log)
+            encoders = HardwareEncoders(egl.eglBaseContext, log)
             factory = PeerConnectionFactory.builder()
                 .setOptions(
                     PeerConnectionFactory.Options().apply {

@@ -86,6 +86,12 @@ object Protocol {
     /** Only from the browser to the app: u8, whether it sends its microphone (1) or not (0). */
     const val MIC_STATE = 40
 
+    /**
+     * Only from the app to the browser: u8, the video codec that the settings ask for and that the browser did not
+     * offer, so that the picture is H.264: 1 AV1, 2 HEVC, 3 VP9.
+     */
+    const val VIDEO_FALLBACK = 43
+
     /** In bytes of UTF-8: the largest clipboard text, and the largest part of one. */
     const val CLIPBOARD_LIMIT = 1024 * 1024
     const val CLIPBOARD_PART_SIZE = 48 * 1024

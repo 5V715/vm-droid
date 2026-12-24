@@ -34,6 +34,10 @@ import androidx.core.net.toUri
 import dev.silas.vmdroid.MainActivity
 import dev.silas.vmdroid.avf.VmSwitch
 import dev.silas.vmdroid.input.KeyCodes
+import dev.silas.vmdroid.stream.CodecState
+import dev.silas.vmdroid.stream.HardwareEncoders
+import dev.silas.vmdroid.stream.VideoCodec
+import dev.silas.vmdroid.stream.codecState
 import dev.silas.vmdroid.vm.GraphicsChoice
 import dev.silas.vmdroid.vm.SettingsStore
 import dev.silas.vmdroid.vm.THIS_BUILD
@@ -46,7 +50,7 @@ private val LAYOUT_NAMES = mapOf(
 
 /**
  * What the VM is made of takes effect with the next start, so it can only be changed while Linux is off. The screen
- * setting is the app's own, and can be changed at any time.
+ * setting and the video codec are the app's own, and can be changed at any time.
  */
 @Composable
 internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
@@ -81,6 +85,13 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
             Wording.KEEP_SCREEN_ON,
             settings.keepScreenOn, enabled = true,
         ) { store.update { copy(keepScreenOn = it) } }
+        val encoders = remember { phoneCodecs() }
+        Choice(
+            "Video codec", VideoCodec.entries, settings.videoCodec, enabled = true, { it.label },
+            detail = { Wording.videoCodec(codecState(it, encoders)) },
+            note = Wording.VIDEO_CODEC_APPLIES,
+            usable = { codecState(it, encoders) == CodecState.AVAILABLE },
+        ) { store.update { copy(videoCodec = it) } }
         Choice("Keyboard layout", KeyCodes.LAYOUTS, settings.layout, off, { LAYOUT_NAMES[it] ?: it }) { store.update { copy(layout = it) } }
         Choice(
             "Largest picture", SettingsStore.SIZE_CHOICES, settings.maxWidth to settings.maxHeight, off,
@@ -99,16 +110,18 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
 @Composable
 private fun <T> Choice(
     title: String, options: List<T>, chosen: T, enabled: Boolean, label: (T) -> String, detail: (T) -> String? = { null },
-    onChoose: (T) -> Unit,
+    note: String? = null, usable: (T) -> Boolean = { true }, onChoose: (T) -> Unit,
 ) = Column {
     Text(title, fontWeight = FontWeight.Medium)
+    note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     options.forEach { option ->
+        val selectable = enabled && usable(option)
         Row(
-            Modifier.fillMaxWidth().selectable(option == chosen, enabled, Role.RadioButton) { onChoose(option) }.padding(vertical = 8.dp),
+            Modifier.fillMaxWidth().selectable(option == chosen, selectable, Role.RadioButton) { onChoose(option) }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // The whole row takes the tap.
-            RadioButton(option == chosen, onClick = null, enabled = enabled)
+            RadioButton(option == chosen, onClick = null, enabled = selectable)
             Column {
                 Text(label(option))
                 detail(option)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -145,6 +158,13 @@ private fun SharedFolder(activity: MainActivity, folder: String?, off: Boolean) 
         OutlinedButton(activity::chooseFolder, enabled = off) { Text("Choose folder") }
         if (folder != null) OutlinedButton({ activity.setSharedFolder(null) }, enabled = off) { Text("Turn off") }
     }
+}
+
+/** None if Android will not say: the choices are then all greyed out, and a connection says what is wrong. */
+private fun phoneCodecs(): Set<VideoCodec> = try {
+    HardwareEncoders.available
+} catch (_: RuntimeException) {
+    emptySet()
 }
 
 /** Such as "Documents/Linux" out of "primary:Documents/Linux". */

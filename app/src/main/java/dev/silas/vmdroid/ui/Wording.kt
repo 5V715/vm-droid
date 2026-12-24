@@ -1,6 +1,7 @@
 package dev.silas.vmdroid.ui
 
 import dev.silas.vmdroid.link.DiskLink
+import dev.silas.vmdroid.stream.CodecState
 import dev.silas.vmdroid.stream.StreamStats
 import dev.silas.vmdroid.web.login.SessionView
 import java.util.Locale
@@ -50,6 +51,16 @@ object Wording {
     /** The line under the setting that keeps the screen on. */
     const val KEEP_SCREEN_ON = "Android may run Linux faster while the phone's screen is on. " +
         "The screen is black and at its lowest brightness. The phone does not lock meanwhile. Uses more battery."
+
+    /** Under the title of the video codec setting. */
+    const val VIDEO_CODEC_APPLIES = "Applies when a browser connects next."
+
+    /** Why a video codec cannot be chosen, or null. */
+    internal fun videoCodec(state: CodecState): String? = when (state) {
+        CodecState.AVAILABLE -> null
+        CodecState.NO_HARDWARE -> "No hardware encoder on this phone."
+        CodecState.NOT_IN_LIBRARY -> "Not supported by this app's video library."
+    }
 
     /** On the black surface, see [ScreenMode]. */
     const val SCREEN_BLACK = "Screen kept on. The phone is not locked. Touch to show VM Droid."
