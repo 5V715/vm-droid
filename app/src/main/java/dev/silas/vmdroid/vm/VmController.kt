@@ -71,6 +71,7 @@ class VmController(
     private val image: GuestImage,
     private val dataDisk: DataDisk,
     private val store: SettingsStore,
+    clock: LogClock = PhoneClock,
 ) {
     private val mutableState = MutableStateFlow<VmState>(VmState.Off())
     val state: StateFlow<VmState> = mutableState
@@ -82,8 +83,8 @@ class VmController(
     val mic = MicIn({ audioLink?.sendMic(it) }, { audioLink?.clearMic() })
 
     // Names the build before the first run too, for example while an image is imported.
-    private val mutableLog = MutableStateFlow(listOf(THIS_BUILD))
-    val log: StateFlow<List<String>> = mutableLog
+    private val runLog = RunLog(THIS_BUILD, clock) { android.util.Log.i("VmDroid", it) }
+    val log: StateFlow<List<String>> = runLog.lines
 
     @Volatile
     private var link: ControlLink? = null
@@ -129,8 +130,7 @@ class VmController(
             mutableState.value = VmState.Booting(backend)
             clipboard.start()
         }
-        mutableLog.value = emptyList()
-        log(THIS_BUILD)
+        runLog.start(THIS_BUILD)
         log(DEVICE)
         log(avf.optionsLine())
         val run = RunLines(::log)
@@ -160,7 +160,11 @@ class VmController(
                 // Before Off: the next start must not be undone by this.
                 clipboard.forget()
                 mutableFramebuffer.value?.wipe()
-                synchronized(this) { mutableState.value = VmState.Off(problem) }
+                synchronized(this) {
+                    // Before Off, or this could stop the next run's clock.
+                    runLog.end()
+                    mutableState.value = VmState.Off(problem)
+                }
                 onEnd()
             }
         }
@@ -333,10 +337,7 @@ class VmController(
         send(Protocol.START, Protocol.start(mode.width, mode.height, mode.fps))
     }
 
-    fun log(line: String) {
-        android.util.Log.i("VmDroid", line)
-        mutableLog.update { (it + line).takeLast(LOG_LINES) }
-    }
+    fun log(line: String) = runLog.add(line)
 
     /** AVF keeps the writing ends of these pipes open in this process, so they never end by themselves. */
     private fun collect(
@@ -370,7 +371,6 @@ class VmController(
         const val SYSTEM_LOG_DELAY_MS = 1000L
         val DEVICE = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}, ${Build.DISPLAY}, " +
             "${Os.sysconf(OsConstants._SC_PAGESIZE) / 1024} KB pages"
-        const val LOG_LINES = 5000
         const val CONSOLE_CHARACTERS = 500
     }
 }
