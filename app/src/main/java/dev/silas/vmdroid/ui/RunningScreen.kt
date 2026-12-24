@@ -42,7 +42,7 @@ internal fun RunningScreen(activity: MainActivity) {
     val code by endpoint.codes.current.collectAsState()
     Addresses(view.addresses)
     LoginCode(code, endpoint.codes::allowAgain)
-    Browser(endpoint)
+    Browser(activity, endpoint)
     Details(view)
 }
 
@@ -100,10 +100,15 @@ private fun secondsLeft(code: CodeView): Int {
 }
 
 @Composable
-private fun Browser(endpoint: Endpoint) = Section("Browser") {
+private fun Browser(activity: MainActivity, endpoint: Endpoint) = Section("Browser") {
     val session by endpoint.sessions.current.collectAsState()
     val stats by endpoint.stats.collectAsState()
     Text(Wording.browser(session))
+    val settings by activity.vmDroid.settings.current.collectAsState()
+    val inFront by activity.vmDroid.inFront.collectAsState()
+    if (screenMode(settings.keepScreenOn, session?.connected == true, inFront, touchedLately = false) != ScreenMode.SYSTEM) {
+        Text(Wording.SCREEN_KEPT_ON, style = MaterialTheme.typography.bodySmall)
+    }
     stats?.let { Text(Wording.stats(it), style = MaterialTheme.typography.bodySmall) }
     if (session != null) OutlinedButton(endpoint.sessions::end) { Text("Disconnect") }
 }

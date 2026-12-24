@@ -16,10 +16,13 @@ import android.os.Looper
 import android.os.PowerManager
 import dev.silas.vmdroid.MainActivity
 import dev.silas.vmdroid.R
+import dev.silas.vmdroid.ui.Wording
 import dev.silas.vmdroid.vmDroid
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -45,7 +48,7 @@ class VmService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
-        startForeground(NOTIFICATION, notification(browser = null), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        startForeground(NOTIFICATION, notification(text = null), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         if (intent?.action == ACTION_STOP) vmDroid.vm.stop() else startVm()
         if (vmDroid.vm.state.value is VmState.Off) stopIfLast() else showBrowser()
         return START_NOT_STICKY
@@ -100,14 +103,15 @@ class VmService : Service() {
         if (!wifiLock.isHeld) wifiLock.acquire()
     }
 
-    /** Keeps the notification to who is connected. */
+    /** Keeps the notification to who is connected, see [Wording.notification]. */
     private fun showBrowser() {
         val sessions = endpoint?.sessions ?: return
         watcher?.cancel()
         watcher = scope.launch {
-            sessions.current.collect { session ->
-                val browser = session?.takeIf { it.connected }?.summary
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(browser))
+            combine(sessions.current, vmDroid.settings.current, vmDroid.inFront) { session, settings, inFront ->
+                Wording.notification(session?.takeIf { it.connected }?.summary, settings.keepScreenOn, inFront)
+            }.distinctUntilChanged().collect { text ->
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification(text))
             }
         }
     }
@@ -120,7 +124,7 @@ class VmService : Service() {
         super.onDestroy()
     }
 
-    private fun notification(browser: String?): Notification {
+    private fun notification(text: String?): Notification {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("vm", "Running Linux", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
@@ -131,7 +135,7 @@ class VmService : Service() {
         return Notification.Builder(this, "vm")
             .setSmallIcon(icon)
             .setContentTitle("Linux is running")
-            .setContentText(browser)
+            .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -58,6 +58,9 @@ class VmDroidApp : Application() {
         return dataDisk.spaceProblem(image.disk.length(), StatFs(dataDisk.file.parent).availableBytes + leftover)
     }
 
+    /** Whether the activity is resumed. It sets this. */
+    val inFront = MutableStateFlow(false)
+
     /** What browsers reach, while the VM runs. The service sets it. */
     val endpoint = MutableStateFlow<Endpoint?>(null)
 }

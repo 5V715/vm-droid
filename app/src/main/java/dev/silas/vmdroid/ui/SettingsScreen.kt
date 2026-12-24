@@ -43,7 +43,10 @@ private val LAYOUT_NAMES = mapOf(
     "de" to "German", "us" to "English (US)", "gb" to "English (UK)", "ch" to "Swiss", "at" to "Austrian",
 )
 
-/** Everything here takes effect with the next start, so it can only be changed while Linux is off. */
+/**
+ * What the VM is made of takes effect with the next start, so it can only be changed while Linux is off. The screen
+ * setting is the app's own, and can be changed at any time.
+ */
 @Composable
 internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
     val store = activity.vmDroid.settings
@@ -55,7 +58,7 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
         Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        if (!off) Text("Shut Linux down to change the settings.")
+        if (!off) Text("Shut Linux down to change the other settings.")
         activity.ui.notice?.let { NoticeText(it) }
         Choice("Graphics", GraphicsChoice.entries, settings.graphics, off, { it.label }, { it.detail }) { store.update { copy(graphics = it) } }
         if (broken.isNotEmpty()) {
@@ -63,7 +66,15 @@ internal fun ColumnScope.SettingsScreen(activity: MainActivity) {
         }
         Choice("Memory", SettingsStore.MEMORY_CHOICES, settings.memoryMib, off, { "${it / 1024} GiB" }) { store.update { copy(memoryMib = it) } }
         val lacksPriority = remember { activity.vmDroid.avf.lacksCpuPriority() }
-        CpuPriority(settings.cpuPriority, off, lacksPriority) { store.update { copy(cpuPriority = it) } }
+        SwitchSetting(
+            "Give Linux's CPUs priority (experimental)", "Asks Android to run the VM's CPUs at full speed. Uses more battery.",
+            settings.cpuPriority, off, lacksPriority,
+        ) { store.update { copy(cpuPriority = it) } }
+        SwitchSetting(
+            "Keep the screen on while a browser is connected (experimental)",
+            "Android runs Linux faster while the phone's screen is on. The screen is dimmed. Uses more battery.",
+            settings.keepScreenOn, enabled = true,
+        ) { store.update { copy(keepScreenOn = it) } }
         Choice("Keyboard layout", KeyCodes.LAYOUTS, settings.layout, off, { LAYOUT_NAMES[it] ?: it }) { store.update { copy(layout = it) } }
         Choice(
             "Largest picture", SettingsStore.SIZE_CHOICES, settings.maxWidth to settings.maxHeight, off,
@@ -101,19 +112,21 @@ private fun <T> Choice(
 }
 
 @Composable
-private fun CpuPriority(chosen: Boolean, off: Boolean, lacking: Boolean, onChoose: (Boolean) -> Unit) {
-    val enabled = off && !lacking
+private fun SwitchSetting(
+    title: String, detail: String, chosen: Boolean, enabled: Boolean, lacking: Boolean = false, onChoose: (Boolean) -> Unit,
+) {
+    val usable = enabled && !lacking
     Row(
-        Modifier.fillMaxWidth().toggleable(chosen, enabled, Role.Switch, onChoose),
+        Modifier.fillMaxWidth().toggleable(chosen, usable, Role.Switch, onChoose),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Give Linux's CPUs priority (experimental)", fontWeight = FontWeight.Medium)
-            Text("Asks Android to run the VM's CPUs at full speed. Uses more battery.", style = MaterialTheme.typography.bodySmall)
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
             if (lacking) Text("Not offered by this Android version.", style = MaterialTheme.typography.bodySmall)
         }
         // The whole row takes the tap.
-        Switch(chosen, onCheckedChange = null, enabled = enabled)
+        Switch(chosen, onCheckedChange = null, enabled = usable)
     }
 }
 

@@ -1,6 +1,5 @@
 package dev.silas.vmdroid
 
-import android.content.SharedPreferences
 import dev.silas.vmdroid.avf.askRawConfig
 import dev.silas.vmdroid.avf.cpuPriorityLines
 import dev.silas.vmdroid.avf.cpuPriorityMethod
@@ -17,7 +16,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.InvocationTargetException
-import java.lang.reflect.Proxy
 
 class VmOptionsLineTest {
     private fun option(owner: String, name: String, vararg parameters: String) = Triple(owner, name, parameters.toList())
@@ -316,13 +314,6 @@ class PriorityPassedOnTest {
 }
 
 class StoredCpuPriorityTest {
-    private fun preferences(values: Map<String, Any>) = Proxy.newProxyInstance(
-        SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java),
-    ) { _, method, args ->
-        check(method.name in setOf("getString", "getInt", "getBoolean")) { method.name }
-        values[args[0]] ?: args[1]
-    } as SharedPreferences
-
     private val before = mapOf("graphics" to "GFXSTREAM_ONLY", "memory" to 4096, "layout" to "ch", "disk" to 32)
 
     @Test

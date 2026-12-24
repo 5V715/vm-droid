@@ -9,7 +9,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,6 +25,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withResumed
 import dev.silas.vmdroid.avf.Setup
 import dev.silas.vmdroid.avf.SetupCheck
+import dev.silas.vmdroid.ui.ScreenKeeper
+import dev.silas.vmdroid.ui.ScreenMode
 import dev.silas.vmdroid.ui.VmDroidScreen
 import dev.silas.vmdroid.vm.StartFlow
 import dev.silas.vmdroid.vm.StartStep
@@ -30,6 +34,7 @@ import dev.silas.vmdroid.vm.Starter
 import dev.silas.vmdroid.vm.VmService
 import dev.silas.vmdroid.vm.VmState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -55,6 +60,11 @@ class MainActivity : FragmentActivity() {
     val ui = UiState()
     private val vm by lazy { vmDroid.vm }
     private val main = Handler(Looper.getMainLooper())
+
+    private val screen by lazy {
+        ScreenKeeper(SystemClock::uptimeMillis, ::refreshScreenLater, ::showScreen) { vm.log(it) }
+    }
+    private val refreshScreen = Runnable { screen.refresh() }
 
     val starter: Starter by lazy {
         val app = vmDroid
@@ -106,11 +116,31 @@ class MainActivity : FragmentActivity() {
                 refreshDisk()
             }
         }
+        lifecycleScope.launch { vmDroid.settings.current.collect { screen.keepOn = it.keepScreenOn } }
+        lifecycleScope.launch {
+            vmDroid.endpoint.collectLatest { endpoint ->
+                if (endpoint == null) screen.connected = false
+                else endpoint.sessions.current.collect { screen.connected = it?.connected == true }
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        vmDroid.inFront.value = true
+        screen.inFront = true
         refreshSetup()
+    }
+
+    override fun onPause() {
+        vmDroid.inFront.value = false
+        screen.inFront = false
+        super.onPause()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        screen.touched()
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -118,7 +148,23 @@ class MainActivity : FragmentActivity() {
         if (hasFocus) vmDroid.copiedKey.inFront()
     }
 
+    private fun refreshScreenLater(delayMs: Long) {
+        main.removeCallbacks(refreshScreen)
+        main.postDelayed(refreshScreen, delayMs)
+    }
+
+    /** Only this app's window: the system's brightness settings stay as they are. */
+    private fun showScreen(mode: ScreenMode) {
+        if (mode == ScreenMode.SYSTEM) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply {
+            screenBrightness =
+                if (mode == ScreenMode.DIMMED) DIMMED_BRIGHTNESS else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
     override fun onDestroy() {
+        main.removeCallbacks(refreshScreen)
         starter.leave()
         if (vmDroid.activity === this) vmDroid.activity = null
         super.onDestroy()
@@ -217,6 +263,7 @@ class MainActivity : FragmentActivity() {
 
     private companion object {
         const val HANDOVER_TIMEOUT_MS = 30_000L
+        const val DIMMED_BRIGHTNESS = 0.01f
         const val FOLDER_ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }

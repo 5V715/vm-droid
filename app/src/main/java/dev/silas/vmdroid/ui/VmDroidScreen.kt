@@ -95,7 +95,8 @@ private fun ColumnScope.Home(activity: MainActivity, step: StartStep?) {
             else -> Unit
         }
         Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (state is VmState.Off) OutlinedButton({ activity.ui.page = Page.SETTINGS }) { Text("Settings") }
+            // Also while Linux runs: some settings are not the VM's.
+            OutlinedButton({ activity.ui.page = Page.SETTINGS }) { Text("Settings") }
             OutlinedButton({ activity.ui.page = Page.LOG }) { Text("Log") }
         }
     }

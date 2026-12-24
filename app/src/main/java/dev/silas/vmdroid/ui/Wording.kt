@@ -45,5 +45,11 @@ object Wording {
         return "${stats.width} × ${stats.height}, ${stats.fps} fps, $rate$encode"
     }
 
+    const val SCREEN_KEPT_ON = "The screen stays on while a browser is connected."
+
+    /** The text of the notification: the connected [browser], or how to get the screen kept on. */
+    fun notification(browser: String?, keepScreenOn: Boolean, inFront: Boolean): String? =
+        if (browser != null && keepScreenOn && !inFront) "Open VM Droid to keep the screen on" else browser
+
     fun confirmsErase(typed: String) = typed.trim().equals("erase", ignoreCase = true)
 }

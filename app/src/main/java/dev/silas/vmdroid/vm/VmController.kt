@@ -143,7 +143,9 @@ class VmController(
                     stopped = { stopRequested }, ::log,
                 )
                 problem = Temperature(::log).during(PhoneThermometer(context)) {
-                    sequence.run { bootAndLog(settings, it, keys, sequence, run) }
+                    PhoneScreen(::log).during(PhoneDisplay(context)) {
+                        sequence.run { bootAndLog(settings, it, keys, sequence, run) }
+                    }
                 }
             } catch (e: Exception) {
                 problem = e.message ?: e.toString()
