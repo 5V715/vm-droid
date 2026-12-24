@@ -105,12 +105,14 @@ private object Offers {
 
     val chrome = sdp(
         "v=0", "o=- 1 2 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0 1",
-        "m=video 9 UDP/TLS/RTP/SAVPF 96 97 102 103 45 46 98 99 100 101 49 50 116 117 118",
+        "m=video 9 UDP/TLS/RTP/SAVPF 96 97 102 103 106 107 45 46 98 99 100 101 49 50 116 117 118 119",
         "c=IN IP4 0.0.0.0", "a=mid:0", "a=recvonly", "a=rtcp-mux",
         "a=rtpmap:96 VP8/90000", "a=rtcp-fb:96 nack pli", "a=rtpmap:97 rtx/90000", "a=fmtp:97 apt=96",
         "a=rtpmap:102 H264/90000", "a=rtcp-fb:102 goog-remb", "a=rtcp-fb:102 nack",
         "a=fmtp:102 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
         "a=rtpmap:103 rtx/90000", "a=fmtp:103 apt=102",
+        "a=rtpmap:106 H264/90000", "a=fmtp:106 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=64001f",
+        "a=rtpmap:107 rtx/90000", "a=fmtp:107 apt=106",
         "a=rtpmap:45 AV1/90000", "a=rtcp-fb:45 transport-cc", "a=fmtp:45 level-idx=5;profile=0;tier=0",
         "a=rtpmap:46 rtx/90000", "a=fmtp:46 apt=45",
         "a=rtpmap:98 VP9/90000", "a=fmtp:98 profile-id=0", "a=rtpmap:99 rtx/90000", "a=fmtp:99 apt=98",
@@ -118,6 +120,7 @@ private object Offers {
         "a=rtpmap:49 H265/90000", "a=fmtp:49 level-id=180;profile-id=1;tier-flag=0;tx-mode=SRST",
         "a=rtpmap:50 rtx/90000", "a=fmtp:50 apt=49",
         "a=rtpmap:116 red/90000", "a=rtpmap:117 rtx/90000", "a=fmtp:117 apt=116", "a=rtpmap:118 ulpfec/90000",
+        "a=rtpmap:119 flexfec-03/90000", "a=fmtp:119 repair-window=10000000",
         "m=audio 9 UDP/TLS/RTP/SAVPF 111 45", "a=mid:1", "a=rtpmap:111 opus/48000/2", "a=fmtp:111 minptime=10",
         "a=rtpmap:45 telephone-event/8000",
     )
@@ -166,16 +169,60 @@ class VideoSdpTest {
         assertEquals(setOf(H264), VideoSdp.offered("m=video 9 RTP 1\na=rtpmap:1 h264/90000\n"))
     }
 
+    /** A video section with the one codec [name] in the given form, and H.264. */
+    private fun only(name: String, fmtp: String?) = "m=video 9 UDP/TLS/RTP/SAVPF 40 102\r\na=rtpmap:40 $name/90000\r\n" +
+        fmtp?.let { "a=fmtp:40 $it\r\n" }.orEmpty() + "a=rtpmap:102 H264/90000\r\n"
+
+    private fun fallsBack(codec: VideoCodec, offer: String) {
+        assertEquals(offer, setOf(H264), VideoSdp.offered(offer))
+        assertEquals(offer, CodecChoice(H264, notice = codec), chooseCodec(codec, ALL, VideoSdp.offered(offer)))
+    }
+
+    private fun counts(codec: VideoCodec, offer: String) = assertEquals(offer, setOf(codec, H264), VideoSdp.offered(offer))
+
+    @Test
+    fun `VP9 counts only in profile 0`() {
+        for (other in listOf("profile-id=1", "profile-id=2", "x=1;profile-id=3")) fallsBack(VP9, only("VP9", other))
+        for (base in listOf(null, "profile-id=0", "x=1; profile-id=0")) counts(VP9, only("VP9", base))
+    }
+
+    @Test
+    fun `AV1 counts only in the Main profile`() {
+        for (other in listOf("level-idx=5;profile=1;tier=0", "profile=2")) fallsBack(AV1, only("AV1", other))
+        for (base in listOf(null, "level-idx=5;profile=0;tier=0", "level-idx=5")) counts(AV1, only("AV1", base))
+    }
+
+    @Test
+    fun `HEVC counts only in the Main profile and tier, sent in one stream`() {
+        for (other in listOf("level-id=180;profile-id=2;tier-flag=0;tx-mode=SRST", "profile-id=1;tier-flag=1", "tx-mode=MRST")) {
+            fallsBack(HEVC, only("H265", other))
+        }
+        for (base in listOf(null, "level-id=93", "level-id=180;profile-id=1;tier-flag=0;tx-mode=SRST")) counts(HEVC, only("H265", base))
+    }
+
+    @Test
+    fun `H264 counts by its name, and libwebrtc matches its profile as it always did`() {
+        val high = "m=video 9 RTP 1\r\na=rtpmap:1 H264/90000\r\na=fmtp:1 profile-level-id=64001f\r\n"
+        assertEquals(setOf(H264), VideoSdp.offered(high))
+    }
+
+    @Test
+    fun `one payload in the base profile is enough`() {
+        val offer = "m=video 9 RTP 1 2\r\na=rtpmap:1 VP9/90000\r\na=fmtp:1 profile-id=2\r\n" +
+            "a=rtpmap:2 VP9/90000\r\na=fmtp:2 profile-id=0\r\n"
+        assertEquals(setOf(VP9), VideoSdp.offered(offer))
+    }
+
     @Test
     fun `leaves Chrome's offer the chosen codec, its retransmissions and the error protection`() {
         val others = mapOf(
             H264 to payloads(96, 97, 45, 46, 98, 99, 100, 101, 49, 50),
-            AV1 to payloads(96, 97, 102, 103, 98, 99, 100, 101, 49, 50),
-            VP9 to payloads(96, 97, 102, 103, 45, 46, 49, 50),
-            HEVC to payloads(96, 97, 102, 103, 45, 46, 98, 99, 100, 101),
+            AV1 to payloads(96, 97, 102, 103, 106, 107, 98, 99, 100, 101, 49, 50),
+            VP9 to payloads(96, 97, 102, 103, 106, 107, 45, 46, 49, 50),
+            HEVC to payloads(96, 97, 102, 103, 106, 107, 45, 46, 98, 99, 100, 101),
         )
         for ((codec, gone) in others) assertEquals(codec.name, without(Offers.chrome, gone), VideoSdp.only(Offers.chrome, codec))
-        assertTrue(VideoSdp.only(Offers.chrome, AV1).contains("m=video 9 UDP/TLS/RTP/SAVPF 45 46 116 117 118\r\n"))
+        assertTrue(VideoSdp.only(Offers.chrome, AV1).contains("m=video 9 UDP/TLS/RTP/SAVPF 45 46 116 117 118 119\r\n"))
     }
 
     @Test

@@ -166,11 +166,13 @@ const client = new Client(
       microphone.connected();
       clipboard.connected();
       phoneReport.forget();
+      // The last connection's: the phone says it again if it still holds.
+      toolbar.videoNotice(null);
       tellDenied();
     },
     message: (data) => {
       const notice = videoNotice(data);
-      if (notice) toolbar.notice(notice);
+      if (notice) toolbar.videoNotice(notice);
       else if (!phoneReport.receive(data) && !microphone.receive(data)) clipboard.receive(data);
     },
     failed: (text) => {

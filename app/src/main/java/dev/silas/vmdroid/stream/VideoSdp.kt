@@ -8,10 +8,34 @@ package dev.silas.vmdroid.stream
  * as it is, can only name that one.
  */
 internal object VideoSdp {
-    /** The codecs that a video section of [sdp] offers. */
+    /**
+     * The codecs that a video section of [sdp] offers in a form that the phone's encoder sends: VP9 in profile 0, AV1 in
+     * the Main profile, HEVC in the Main profile and tier, sent in one stream. A browser without that is as good as one
+     * without the codec. H.264 goes by its name: libwebrtc matches its profiles, as it did before there was a choice.
+     */
     fun offered(sdp: String): Set<VideoCodec> = sections(sdp).filter(::isVideo).flatMapTo(mutableSetOf()) { section ->
         val names = names(section)
-        payloads(section[0]).mapNotNull { payload -> VideoCodec.entries.find { it.sdpName.equals(names[payload], true) } }
+        payloads(section[0]).mapNotNull { payload ->
+            VideoCodec.entries.find { it.sdpName.equals(names[payload], true) }
+                ?.takeIf { codec -> parameters(section, payload).let { sends(codec, it) } }
+        }
+    }
+
+    /** Whether the phone sends [codec] as these `fmtp` parameters ask. One that is left out means the base. */
+    private fun sends(codec: VideoCodec, parameters: Map<String, String>): Boolean {
+        fun base(name: String, value: String) = (parameters[name] ?: value).equals(value, true)
+        return when (codec) {
+            VideoCodec.H264 -> true
+            VideoCodec.VP9 -> base("profile-id", "0")
+            VideoCodec.AV1 -> base("profile", "0")
+            VideoCodec.HEVC -> base("profile-id", "1") && base("tier-flag", "0") && base("tx-mode", "SRST")
+        }
+    }
+
+    private fun parameters(section: List<String>, payload: String): Map<String, String> {
+        val start = "a=fmtp:$payload "
+        return section.filter { it.startsWith(start) }.flatMap { it.substring(start.length).trimEnd().split(';') }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=', "").trim() }
     }
 
     /**
@@ -26,7 +50,7 @@ internal object VideoSdp {
 
     private fun cut(section: List<String>, names: Map<String, String>, codec: VideoCodec): List<String> {
         val others = names.filterValues { name ->
-            !name.equals(codec.sdpName, true) && !name.equals(RTX, true) && PROTECTION.none { it.equals(name, true) }
+            !name.equals(codec.sdpName, true) && !goesWithAny(name)
         }.keys
         val retransmitted = section.mapNotNull { APT.find(it)?.destructured }
             .filter { (_, of) -> of in others }.map { (payload, _) -> payload }
@@ -39,6 +63,25 @@ internal object VideoSdp {
                 OF_PAYLOAD.find(line)?.groupValues?.get(1) in gone -> null
                 else -> line
             }
+        }
+    }
+
+    /** Retransmissions and error protection, which are no codecs. */
+    private fun goesWithAny(name: String) = name.equals(RTX, true) || PROTECTION.any { it.equals(name, true) }
+
+    /**
+     * Whether the phone's own answer [sdp] has a picture to send, in [codec] and nothing else: every video section that
+     * sends names [codec] and, besides it, only retransmissions and error protection.
+     */
+    fun answers(sdp: String, codec: VideoCodec): Boolean {
+        val sending = sections(sdp).filter { section ->
+            isVideo(section) && section.any { it.trimEnd() == "a=sendonly" || it.trimEnd() == "a=sendrecv" }
+        }
+        return sending.isNotEmpty() && sending.all { section ->
+            val names = names(section)
+            val named = payloads(section[0]).map { names[it] }
+            named.any { codec.sdpName.equals(it, true) } &&
+                named.all { it != null && (codec.sdpName.equals(it, true) || goesWithAny(it)) }
         }
     }
 

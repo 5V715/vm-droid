@@ -6,8 +6,9 @@ speaker and, if you switch it on, microphone. What Linux stores is encrypted on 
 
 - **Linux:** Debian 13 (ARM64) with labwc, Chromium, Firefox, a terminal, a file manager and an app
   store (GNOME Software with Debian's packages and Flathub).
-- **Picture:** from the phone's hardware encoder, sent with WebRTC, up to 60 frames per second: H.264,
-  or AV1, HEVC or VP9 by a [setting](#settings), where the phone has a hardware encoder for it. The desktop takes the size of the browser window.
+- **Picture:** from the phone's hardware encoder, sent with WebRTC, up to 60 frames per second: H.264 by
+  default; AV1, HEVC or VP9 can be selected in the [settings](#settings) where the phone has a hardware encoder and
+  the browser can play them — untried so far. The desktop takes the size of the browser window.
 - **Sound:** what Linux plays is heard in the browser. The browser's microphone can be passed to
   Linux.
 - **Clipboard:** text, in both directions between the browser's computer and Linux.
@@ -241,10 +242,10 @@ Change them while Linux is off. Only *Keep the screen on* and *Video codec* can 
 - **Video codec:** H.264 (default), AV1, HEVC (H.265) or VP9. "Applies when a browser connects next." Only codecs
   for which the phone has a hardware encoder that the app's video library can use can be chosen; the others are
   greyed out with "No hardware encoder on this phone." No software encoder is ever used. If the browser does not
-  offer the chosen codec, the picture is H.264: the toolbar says "This browser cannot play <codec>. The picture uses
+  offer the chosen codec (or only in a profile that the phone does not send), the picture is H.264: the toolbar says "This browser cannot play <codec>. The picture uses
   H.264.", and the Log `Video codec: this browser does not offer <codec>, using H.264`. If it offers no H.264 either,
-  there is no picture and the page says why. If the codec's hardware encoder fails, or the browser offers the codec
-  only in a form that the phone cannot send, there is an error and no other codec is tried. The Log has
+  there is no picture and the page says why. If the codec's hardware encoder fails, there is an error and no
+  other codec is tried. The Log has
   `Video codec:` and `Video encoder:` for each connection. The bit rate limits are the same for all four.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.

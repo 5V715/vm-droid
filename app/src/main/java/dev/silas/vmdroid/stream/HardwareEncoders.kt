@@ -14,11 +14,14 @@ import org.webrtc.VideoFrame
  * The phone's hardware encoders for the codecs of [VideoCodec] and nothing else: no software encoder, and none to
  * fall back to. Which of them a connection uses is up to its offer, see [VideoSdp]; this then makes no other.
  */
-internal class HardwareEncoders(eglContext: EglBase.Context, private val log: (String) -> Unit) : VideoEncoderFactory {
-    private val hardware = factory(eglContext)
-
-    // Asked for here, so that a failure shows as libwebrtc not starting, and not inside one of its calls.
-    private val codecs = supported
+internal class HardwareEncoders(
+    private val hardware: VideoEncoderFactory,
+    private val codecs: Array<VideoCodecInfo>,
+    private val log: (String) -> Unit,
+) : VideoEncoderFactory {
+    // What the phone offers is asked for here, so that a failure shows as libwebrtc not starting, and not inside one of
+    // its calls.
+    constructor(eglContext: EglBase.Context, log: (String) -> Unit) : this(factory(eglContext), supported, log)
 
     /** Told, on libwebrtc's thread, when an encoder made after this was set does not work. */
     @Volatile
@@ -44,8 +47,8 @@ internal class HardwareEncoders(eglContext: EglBase.Context, private val log: (S
         if (info.name != codec.sdpName) return null
         val encoder = hardware.createEncoder(info)
         if (encoder == null) {
-            // Otherwise there would be no picture, and nobody would know why. H.264 is left as it always was.
-            if (codec != VideoCodec.H264) onFailure()
+            // Otherwise there would be no picture, and nobody would know why.
+            onFailure()
             return null
         }
         if (!named) log("Video encoder: ${encoder.implementationName}")

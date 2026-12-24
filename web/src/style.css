@@ -149,7 +149,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .with-hint { display: flex; align-items: center; gap: 0.4rem; }
 #microphone-hint { color: var(--accent); }
 #sound-hint { display: block; margin: 0.4rem auto 0; border-color: var(--accent); }
-#sound-problem, #clipboard-notice { margin: 0.4rem 0 0; text-align: center; }
+#sound-problem, #clipboard-notice, #video-notice { margin: 0.4rem 0 0; text-align: center; }
 #clipboard { display: flex; justify-content: center; align-items: center; gap: 0.6rem; margin-top: 0.4rem; }
 #clipboard-text { margin: 0; min-width: 0; max-width: 40rem; max-height: 4.5em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
 #stats { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.85rem; text-align: center; white-space: pre-line; font-variant-numeric: tabular-nums; }

@@ -167,7 +167,8 @@ internal class Connection(
 
     // The sender is handed on because asking for the transceivers again disposes it.
     private fun apply(answer: SessionDescription, sender: RtpSender) {
-        if (!SignalMessages.sends(answer.description, choice.codec)) {
+        if (!VideoSdp.answers(answer.description, choice.codec)) {
+            log("Video codec: the answer did not match the choice")
             return onEnd(this, "This browser cannot show the phone's ${choice.codec.label} video.")
         }
         // First, because applying it starts the search for candidates, which must come later.

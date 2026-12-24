@@ -33,6 +33,8 @@ export interface Toolbar {
   linuxText(text: string | null): void;
   /** Opens the bar with a message, which goes when the bar is closed. */
   notice(text: string): void;
+  /** The same for what concerns the picture, apart so that neither hides the other. Null takes it away. */
+  videoNotice(text: string | null): void;
 }
 
 export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar {
@@ -49,7 +51,7 @@ export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar
     if (value === open) return;
     open = value;
     root.classList.toggle("open", open);
-    if (!open) find("#clipboard-notice").hidden = true;
+    if (!open) find("#clipboard-notice").hidden = find("#video-notice").hidden = true;
     handle.setAttribute("aria-expanded", String(open));
     actions.opened(open);
   };
@@ -91,6 +93,12 @@ export function bindToolbar(root: HTMLElement, actions: ToolbarActions): Toolbar
 
   return {
     close: () => show(false),
+    videoNotice(text) {
+      const notice = find("#video-notice");
+      notice.textContent = text;
+      notice.hidden = text === null;
+      if (text !== null) show(true);
+    },
     linuxText(text) {
       find("#clipboard").hidden = text === null;
       // Never as HTML: it is whatever Linux had.

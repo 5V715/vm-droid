@@ -244,15 +244,19 @@ phone: Keystore (fingerprint) > disk key > vsock 7003 > initramfs > LUKS
     out of the **offer** before libwebrtc reads it, leaving `red`, `ulpfec` and `flexfec-03`, so that libwebrtc's own
     answer, which is not edited for this, can only name the chosen one. `RtpTransceiver.setCodecPreferences` exists in
     the library and was not used: the text of the offer can be tested on the JVM, the native call cannot. The answer
-    is then checked to send that codec.
+    is then checked: its sending video section must name the chosen codec and, besides it, only `rtx`, `red`,
+    `ulpfec` and `flexfec-03`. Otherwise the browser gets "This browser cannot show the phone's <codec> video." and the
+    Log `Video codec: the answer did not match the choice`, without any SDP text.
+  - **What "offers" means:** in a form the phone's encoder sends: VP9 `profile-id=0`, AV1 `profile=0`, HEVC
+    `profile-id=1`, `tier-flag=0`, `tx-mode=SRST`, each also when the parameter is left out. A codec offered only
+    otherwise counts as not offered. H.264 goes by its name, and libwebrtc matches its profiles as before.
   - **Fallback, never silent:** a browser that does not offer the chosen codec gets H.264, the Log says `Video codec:
     this browser does not offer <codec>, using H.264`, and the page gets 43 VIDEO_FALLBACK on `control` when it opens
     (`u8`: 1 AV1, 2 HEVC, 3 VP9) and shows "This browser cannot play <codec>. The picture uses H.264." Without H.264
     in the offer too, the error is the one of H.264. A chosen codec that the phone cannot encode (which the settings
     do not let one choose) is an error.
-  - **Failure:** `FALLBACK_SOFTWARE` from the encoder, or (not for H.264, which is left as it was) no encoder made at
-    all, gives `Video encoder for <codec> failed` and an error to the browser. No other codec is tried. The same goes
-    for a browser that offers the codec only with a profile that the phone does not send: the answer has no picture.
+  - **Failure:** `FALLBACK_SOFTWARE` from the encoder, or no encoder made at all, gives `Video encoder for <codec>
+    failed` and an error to the browser, for H.264 too. No other codec is tried.
   - The Log has `Video codec: <codec>` and then `Video encoder: <name>` for each connection. Bitrates are the same
     for all codecs. The page's statistics show the codec, from the `mimeType` of the browser's `codec` report.
     Only H.264 has been seen to work on a phone (Pixel 9a).
