@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { codecName, videoNotice } from "../src/codec";
+import { codecName, FallbackNotice, videoNotice } from "../src/codec";
 import { encode, VIDEO_FALLBACK } from "../src/wire";
 
 test("the phone's fallback message names the wanted codec from the page's own table", () => {
@@ -38,4 +38,15 @@ test("codecs are named as the app names them, and nothing odd is shown", () => {
     expect(codecName(odd), String(odd)).toBeUndefined();
   }
   expect(codecName("video/constructor")).toBe("constructor");
+});
+
+test("the fallback notice is shown when the phone says so and cleared at a new connection", () => {
+  const shown: (string | null)[] = [];
+  const notice = new FallbackNotice((text) => shown.push(text));
+  expect(notice.receive(Uint8Array.of(39, 0, 0, 0, 1, 1))).toBe(false);
+  expect(shown).toEqual([]);
+  expect(notice.receive(Uint8Array.of(43, 0, 0, 0, 1, 1))).toBe(true);
+  expect(shown).toEqual(["This browser cannot play AV1. The picture uses H.264."]);
+  notice.connected();
+  expect(shown).toEqual(["This browser cannot play AV1. The picture uses H.264.", null]);
 });

@@ -23,3 +23,20 @@ export function codecName(mimeType: unknown): string | undefined {
   const name = /^video\/([A-Za-z0-9-]{1,16})$/.exec(mimeType)?.[1];
   return name && (NAMES.get(name.toLowerCase()) ?? name);
 }
+
+/** The toolbar's line about the codec, which belongs to the connection that the phone said it on. */
+export class FallbackNotice {
+  constructor(private readonly show: (text: string | null) => void) {}
+
+  /** The last connection's is cleared: the phone says it again if it still holds. */
+  connected(): void {
+    this.show(null);
+  }
+
+  /** False for a message that is something else. */
+  receive(frame: Uint8Array): boolean {
+    const notice = videoNotice(frame);
+    if (notice) this.show(notice);
+    return notice !== null;
+  }
+}

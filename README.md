@@ -242,11 +242,11 @@ Change them while Linux is off. Only *Keep the screen on* and *Video codec* can 
 - **Video codec:** H.264 (default), AV1, HEVC (H.265) or VP9. "Applies when a browser connects next." Only codecs
   for which the phone has a hardware encoder that the app's video library can use can be chosen; the others are
   greyed out with "No hardware encoder on this phone." No software encoder is ever used. If the browser does not
-  offer the chosen codec (or only in a profile that the phone does not send), the picture is H.264: the toolbar says "This browser cannot play <codec>. The picture uses
-  H.264.", and the Log `Video codec: this browser does not offer <codec>, using H.264`. If it offers no H.264 either,
-  there is no picture and the page says why. If the codec's hardware encoder fails, there is an error and no
-  other codec is tried. The Log has
-  `Video codec:` and `Video encoder:` for each connection. The bit rate limits are the same for all four.
+  offer the chosen codec (or only in a profile that the phone does not send), the picture is H.264: the toolbar says
+  "This browser cannot play <codec>. The picture uses H.264.", and the Log `Video codec: this browser does not offer
+  <codec>, using H.264`. If it offers no H.264 either, there is no picture and the page says why. If the codec's
+  hardware encoder fails, there is an error and no other codec is tried. The Log has `Video codec:` and
+  `Video encoder:` for each connection. The bit rate limits are the same for all four.
 - **Keyboard layout:** German, English (US), English (UK), Swiss or Austrian. Linux applies it.
 - **Largest picture:** 1920 × 1200 (default), 2560 × 1440 or 3840 × 2160.
 - **Disk size:** 8, 16 (default), 32 or 64 GiB, before the install only. Only what is used takes space.

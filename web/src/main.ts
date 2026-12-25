@@ -1,6 +1,6 @@
 import { Client, type Others } from "./client";
 import { PageClipboard } from "./clipboard";
-import { videoNotice } from "./codec";
+import { FallbackNotice } from "./codec";
 import { Input } from "./input";
 import { linuxCode } from "./keys";
 import { PhoneReport } from "./latency";
@@ -123,6 +123,9 @@ function setSmooth(value: boolean) {
 
 const phoneReport = new PhoneReport(() => performance.now());
 
+// The toolbar is made further down, and before any connection.
+const fallbackNotice = new FallbackNotice((text) => toolbar.videoNotice(text));
+
 /** Set until the denial has been shown: it can come while the login is what the page shows. */
 let deniedUntold = false;
 
@@ -166,14 +169,11 @@ const client = new Client(
       microphone.connected();
       clipboard.connected();
       phoneReport.forget();
-      // The last connection's: the phone says it again if it still holds.
-      toolbar.videoNotice(null);
+      fallbackNotice.connected();
       tellDenied();
     },
     message: (data) => {
-      const notice = videoNotice(data);
-      if (notice) toolbar.videoNotice(notice);
-      else if (!phoneReport.receive(data) && !microphone.receive(data)) clipboard.receive(data);
+      if (!fallbackNotice.receive(data) && !phoneReport.receive(data) && !microphone.receive(data)) clipboard.receive(data);
     },
     failed: (text) => {
       show("status", text);
