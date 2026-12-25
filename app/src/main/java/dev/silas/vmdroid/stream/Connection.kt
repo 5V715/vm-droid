@@ -81,6 +81,9 @@ internal class Connection(
     private val meter = StatsMeter()
     private val handedIn = HandedIn()
     private val report = StreamReport()
+
+    /** As of the last reading, for the log's line about the stages. */
+    private var counted: StageCounts? = null
     private val path = StreamPath(SystemClock::elapsedRealtime, network::known)
     private val health = StreamHealth(SystemClock::elapsedRealtime)
     private val tick = Runnable { guarded { everySecond() } }
@@ -218,21 +221,26 @@ internal class Connection(
         if (!capturer.started) framebuffer.value?.let(capturer::start)
         val posted = capturer.posted
         if (watch.isStill(posted)) capturer.repeat()
-        val offered = handedIn.perSecond(posted, SystemClock.elapsedRealtime())
+        val now = SystemClock.elapsedRealtime()
+        val offered = handedIn.perSecond(posted, now)
+        val counts = AppCounts(now, framebuffer.value?.published, posted, capturer.handedOn)
         peer.getStats { all ->
             val entries = all.statsMap.mapValues { (_, entry) -> StatsEntry(entry.type, entry.members) }
             val video = all.statsMap.values.firstOrNull { it.type == "outbound-rtp" && it.members["kind"] == "video" }
             onThread {
                 if (peer.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return@onThread
                 report.selectedPair(entries)?.let(path::update)?.let(log)
-                if (video != null) read(video.members, video.timestampUs, entries, offered)
+                if (video != null) read(video.members, video.timestampUs, entries, offered, counts)
             }
         }
     }
 
-    private fun read(members: Map<String, Any?>, timestampUs: Double, all: Map<String, StatsEntry>, offered: Int?) {
+    private fun read(members: Map<String, Any?>, timestampUs: Double, all: Map<String, StatsEntry>, offered: Int?, app: AppCounts) {
         val stats = meter.update(members, timestampUs)
-        health.update(report.reading(all, timestampUs, stats.kbps, offered)).forEach(log)
+        val stages = StageCounts(app, senderCounts(StatsEntry("outbound-rtp", members), timestampUs))
+        val line = stagesLine(counted, stages, engine.encoders.askedFps)
+        counted = stages
+        health.update(report.reading(all, timestampUs, stats.kbps, offered).copy(stages = line)).forEach(log)
         showStats(stats)
         // One that does not fit is no loss: the next comes in a second.
         deliver(listOf(PhoneStats.message(stats)))

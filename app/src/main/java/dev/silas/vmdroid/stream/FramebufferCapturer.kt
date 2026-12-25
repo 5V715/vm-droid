@@ -7,6 +7,7 @@ import org.webrtc.CapturerObserver
 import org.webrtc.EglBase
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoFrame
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Feeds the VM's frames to libwebrtc as textures. The presenter posts them to a Surface as it would to
@@ -29,7 +30,13 @@ internal class FramebufferCapturer(
     private var framebuffer: SharedFramebuffer? = null
     private var presenter: Presenter? = null
 
+    /** Frames handed to [observer]. Counted on the helper's thread. */
+    private val handed = AtomicLong()
+
     val started get() = framebuffer != null
+
+    /** Frames handed to libwebrtc so far, those from [repeat] too. */
+    val handedOn: Long get() = handed.get()
 
     /** Frames posted by the current presenter. Those from [repeat] do not count. */
     val posted: Long get() = presenter?.frames ?: 0
@@ -47,8 +54,10 @@ internal class FramebufferCapturer(
      * With a time stamp of its own: a repeated frame still has the texture's old one, and libwebrtc drops
      * frames that are not newer than the last. The buffer stays the helper's, which releases it.
      */
-    private fun forward(frame: VideoFrame) =
+    private fun forward(frame: VideoFrame) {
+        handed.incrementAndGet()
         observer.onFrameCaptured(VideoFrame(frame.buffer, frame.rotation, System.nanoTime()))
+    }
 
     /** Sends the last posted frame once more. Only after there was one. */
     fun repeat() = helper.forceFrame()

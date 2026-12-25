@@ -25,6 +25,7 @@ internal object NativeFramebuffer {
     @JvmStatic external fun stop(presenter: Long)
     @JvmStatic external fun destroy(presenter: Long)
     @JvmStatic external fun frames(presenter: Long): Long
+    @JvmStatic external fun published(base: Long): Long
     @JvmStatic external fun present(presenter: Long, surface: Surface, base: Long, size: Long, listener: SizeListener): Int
 }
 
@@ -38,6 +39,12 @@ class SharedFramebuffer private constructor(val descriptor: ParcelFileDescriptor
 
     /** Leaves nothing of the last VM's pictures. Call once it has ended. */
     fun wipe() = NativeFramebuffer.wipe(base, SIZE)
+
+    /**
+     * The pictures that Linux has put here since [reset], as far as the guest says: it can write anything. Any
+     * thread may ask.
+     */
+    internal val published: Long get() = NativeFramebuffer.published(base)
 
     internal fun present(presenter: Long, surface: Surface, listener: SizeListener): Int =
         NativeFramebuffer.present(presenter, surface, base, SIZE, listener)

@@ -246,4 +246,24 @@ class StreamHealthTest {
         feed(10, good.copy(roomKbps = 100))
         assertEquals(listOf(10 to "Stream", 46 to "Stream changed"), starts())
     }
+
+    @Test
+    fun theStagesGoWithTheStreamAndStreamChangedLines() {
+        val stages = good.copy(stages = "Stream stages: sent 58 fps")
+        feed(30, stages)
+        feed(30, stages.copy(limitation = Limitation.BANDWIDTH))
+        assertEquals(
+            listOf(10 to "Stream", 10 to "Stream stages", 31 to "Stream changed", 31 to "Stream stages"), starts(),
+        )
+        assertEquals("Stream stages: sent 58 fps", log[1].second)
+    }
+
+    @Test
+    fun theStagesDoNotGoWithSlowAndRecovered() {
+        feed(30, good)
+        log.clear()
+        feed(20, good.copy(sentFps = 12, stages = "Stream stages: sent 12 fps"))
+        feed(20, good.copy(stages = "Stream stages: sent 58 fps"))
+        assertEquals(listOf("Stream is slow", "Stream recovered"), starts().map { it.second })
+    }
 }

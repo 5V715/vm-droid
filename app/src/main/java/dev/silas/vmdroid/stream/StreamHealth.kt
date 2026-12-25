@@ -20,6 +20,8 @@ internal class StreamHealth(private val now: () -> Long) {
         val handedIn: Int? = null,
         /** Which pair of addresses is in use. */
         val pair: String? = null,
+        /** The line that goes with "Stream" and "Stream changed", see [stagesLine]. */
+        val stages: String? = null,
     )
 
     private var started: Long? = null
@@ -64,8 +66,9 @@ internal class StreamHealth(private val now: () -> Long) {
         val room = rooms.filterNotNull().ifEmpty { null }?.average()?.toInt()
         val fields = fields(reading, room)
         val lines = mutableListOf<String>()
-        fun say(what: String, more: String? = null) {
+        fun say(what: String, more: String? = null, stages: String? = null) {
             lines += "$what: ${(fields + listOfNotNull(more)).joinToString()}"
+            stages?.let(lines::add)
             saidAt = now()
             saidLimitation = reading.limitation ?: saidLimitation
             saidRoom = room ?: saidRoom
@@ -74,14 +77,14 @@ internal class StreamHealth(private val now: () -> Long) {
 
         if (!described && fields.isNotEmpty() && now() - (started ?: now()) >= FIRST_MS) {
             described = true
-            say("Stream")
+            say("Stream", stages = reading.stages)
         }
         when (judge(reading)) {
             true -> say("Stream is slow", reading.lostPercent?.let { "$it% lost" })
             false -> say("Stream recovered")
             null -> Unit
         }
-        if (described && now() - saidAt >= PAUSE_MS && changed(reading, room)) say("Stream changed")
+        if (described && now() - saidAt >= PAUSE_MS && changed(reading, room)) say("Stream changed", stages = reading.stages)
         return lines
     }
 

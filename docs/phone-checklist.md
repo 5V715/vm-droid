@@ -71,6 +71,12 @@ terminal. Note which choices are greyed out, with which line.
       `AV1`. Compare the sharpness of scrolling text and the `Stream:` line's kbit/s.
 - [ ] HEVC (H.265), with a browser that can play it: the same with `HEVC (H.265)`.
 - [ ] VP9: the same with `VP9`.
+- [ ] Where frames are lost, once per codec of interest: with the phone's screen on, start
+      `vblank_mode=0 es2gears_wayland` in Linux, leave its window visible, and reload the page. About ten seconds later
+      the Log gets a `Stream:` line and after it a `Stream stages:` line. Copy both, any later such pair, and what
+      gears printed. A pair describes one second only, so reload once or twice more for further samples. The first
+      step from `Linux` to `sent` where the number drops clearly is where frames are lost (the README's "If it doesn't
+      work" says what each step counts).
 - [ ] A browser that cannot play the chosen codec (for example HEVC in Firefox): the toolbar opens with "This browser
       cannot play HEVC (H.265). The picture uses H.264.", the picture comes, the Log has `Video codec: this browser
       does not offer HEVC (H.265), using H.264` and then `Video codec: H.264`.

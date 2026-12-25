@@ -5,9 +5,11 @@ import dev.silas.vmdroid.stream.VideoCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.webrtc.VideoCodecStatus
 import org.webrtc.VideoCodecInfo
 import org.webrtc.VideoEncoder
 import org.webrtc.VideoEncoderFactory
+import org.webrtc.VideoFrame
 
 class HardwareEncodersTest {
     /** A library that makes no encoder of anything. */
@@ -37,5 +39,44 @@ class HardwareEncodersTest {
         encoders.expect(VideoCodec.AV1)
         assertNull(encoders.createEncoder(info(VideoCodec.H264)))
         assertEquals(0, failures)
+    }
+
+    /** An encoder that takes every rate. */
+    private class Rates : VideoEncoder {
+        val told = mutableListOf<VideoEncoder.RateControlParameters>()
+        override fun initEncode(settings: VideoEncoder.Settings, callback: VideoEncoder.Callback) = VideoCodecStatus.OK
+        override fun release() = VideoCodecStatus.OK
+        override fun encode(frame: VideoFrame, info: VideoEncoder.EncodeInfo) = VideoCodecStatus.OK
+        override fun setRateAllocation(allocation: VideoEncoder.BitrateAllocation, framerate: Int) = VideoCodecStatus.OK
+        override fun setRates(parameters: VideoEncoder.RateControlParameters): VideoCodecStatus {
+            told += parameters
+            return VideoCodecStatus.OK
+        }
+        override fun getScalingSettings(): VideoEncoder.ScalingSettings = VideoEncoder.ScalingSettings.OFF
+        override fun getImplementationName() = "rates"
+    }
+
+    @Test
+    fun `the frame rate that libwebrtc tells the encoder is kept for the connection`() {
+        val rates = Rates()
+        val library = object : VideoEncoderFactory {
+            override fun createEncoder(info: VideoCodecInfo): VideoEncoder = rates
+            override fun getSupportedCodecs() = emptyArray<VideoCodecInfo>()
+        }
+        val encoders = HardwareEncoders(library, emptyArray()) {}
+        val encoder = checkNotNull(encoders.createEncoder(info(VideoCodec.H264)))
+        fun tell(fps: Double) =
+            encoder.setRates(VideoEncoder.RateControlParameters(VideoEncoder.BitrateAllocation(arrayOf(intArrayOf(1))), fps))
+        assertNull("nothing told yet", encoders.askedFps)
+        assertEquals(VideoCodecStatus.OK, tell(47.6))
+        assertEquals(48, encoders.askedFps)
+        assertEquals("passed on", 47.6, rates.told.single().framerateFps, 0.0)
+        for (none in listOf(0.0, -1.0, Double.NaN)) {
+            tell(none)
+            assertNull("$none", encoders.askedFps)
+        }
+        tell(30.0)
+        encoders.expect(VideoCodec.H264)
+        assertNull("the next connection's is not known yet", encoders.askedFps)
     }
 }

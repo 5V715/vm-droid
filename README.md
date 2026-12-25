@@ -396,6 +396,25 @@ the phone is ("Phone temperature: …"), and while a browser is connected which 
 path keeps changing") and how it is doing ("Stream: …", "Stream changed: …", "Stream is slow: …", "Stream recovered: …").
 Of addresses, these lines contain only private ones of the local network, the phone's and the browser's.
 
+After each "Stream: …" and "Stream changed: …" line comes one that says how many frames a second got how far, in
+the last second: `Stream stages: Linux <a>, picked up <b>, to the encoder <c>, encoded <d>, sent <e> fps`, then
+`encode <n> ms per frame` and `encoder asked for <n> fps`. Read it from left to right: where a number first drops
+clearly, frames are lost. A difference of a frame or two says nothing, as the counts are not taken at quite the
+same moment.
+
+- **Linux:** new pictures that Linux put into the memory it shares with the app. That is not what a program says it
+  draws: the app asks Linux for a desktop of 60 Hz, and a program can draw more often than the desktop takes a
+  picture.
+- **picked up:** those that the app copied out of that memory.
+- **to the encoder:** frames handed to the video library. A picture that stands still is handed over again about
+  once a second, so here this can be more than what was picked up.
+- **encoded** and **sent:** the video library's own counts. **sent** is the frame rate of the "Stream: …" line.
+- **encode … ms per frame:** how long a frame took from going into the encoder to coming out, on average.
+- **encoder asked for:** the frame rate that the video library last told the encoder, with its bit rate. It is not
+  a count, and not by itself a limit.
+
+What cannot be known is left out.
+
 Every line starts with a time: the minutes and seconds since the run's first line (`02:07`, and `125:07` after two
 hours), or the time of day (`14:32:01`) for a line that is not part of a run, such as an image import. This text
 quotes lines without it. While the VM runs, the Log also says whether the phone's screen is on (`Phone screen: on`,

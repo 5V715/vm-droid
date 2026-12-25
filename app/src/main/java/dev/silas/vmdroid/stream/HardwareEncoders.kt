@@ -9,6 +9,7 @@ import org.webrtc.VideoCodecStatus
 import org.webrtc.VideoEncoder
 import org.webrtc.VideoEncoderFactory
 import org.webrtc.VideoFrame
+import kotlin.math.roundToInt
 
 /**
  * The phone's hardware encoders for the codecs of [VideoCodec] and nothing else: no software encoder, and none to
@@ -34,10 +35,19 @@ internal class HardwareEncoders(
     @Volatile
     private var named = false
 
+    /**
+     * The frame rate that libwebrtc last told the connection's encoder, with its bit rate. Null before it has told
+     * one that is above 0. Written on libwebrtc's thread.
+     */
+    @Volatile
+    var askedFps: Int? = null
+        private set
+
     /** To be called before each connection. */
     fun expect(codec: VideoCodec) {
         this.codec = codec
         named = false
+        askedFps = null
     }
 
     // All of them, whatever the setting is: libwebrtc asks once, and the setting can change while the app runs.
@@ -53,7 +63,7 @@ internal class HardwareEncoders(
         }
         if (!named) log("Video encoder: ${encoder.implementationName}")
         named = true
-        return Watched(encoder, onFailure)
+        return Watched(encoder, onFailure) { askedFps = if (it.isFinite()) it.roundToInt().takeIf { fps -> fps > 0 } else null }
     }
 
     /**
@@ -61,7 +71,11 @@ internal class HardwareEncoders(
      * finds none, and sends no picture. Every method is passed on by hand, because Kotlin's `by` leaves
      * out those that have a default.
      */
-    private class Watched(private val encoder: VideoEncoder, private val onFailure: () -> Unit) : VideoEncoder {
+    private class Watched(
+        private val encoder: VideoEncoder,
+        private val onFailure: () -> Unit,
+        private val onFrameRate: (Double) -> Unit,
+    ) : VideoEncoder {
         private fun watch(status: VideoCodecStatus): VideoCodecStatus {
             if (status == VideoCodecStatus.FALLBACK_SOFTWARE) onFailure()
             return status
@@ -77,7 +91,10 @@ internal class HardwareEncoders(
         override fun isHardwareEncoder() = encoder.isHardwareEncoder
         override fun setRateAllocation(allocation: VideoEncoder.BitrateAllocation, framerate: Int): VideoCodecStatus =
             encoder.setRateAllocation(allocation, framerate)
-        override fun setRates(parameters: VideoEncoder.RateControlParameters): VideoCodecStatus = encoder.setRates(parameters)
+        override fun setRates(parameters: VideoEncoder.RateControlParameters): VideoCodecStatus {
+            onFrameRate(parameters.framerateFps)
+            return encoder.setRates(parameters)
+        }
         override fun getScalingSettings(): VideoEncoder.ScalingSettings = encoder.scalingSettings
         override fun getResolutionBitrateLimits(): Array<VideoEncoder.ResolutionBitrateLimits> = encoder.resolutionBitrateLimits
         override fun getImplementationName(): String = encoder.implementationName

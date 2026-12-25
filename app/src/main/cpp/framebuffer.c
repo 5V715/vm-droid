@@ -128,6 +128,12 @@ JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_frames(
     return atomic_load(&((struct presenter *)(uintptr_t)presenter)->frames);
 }
 
+// The number of the guest's newest frame, which counts its frames. Only for the log.
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_published(JNIEnv *env, jclass type, jlong base) {
+    (void)env, (void)type;
+    return (jlong)load_seq((volatile struct scfb *)(uintptr_t)base);
+}
+
 struct layout {
     uint32_t width, height, stride, format, offset;
 };
