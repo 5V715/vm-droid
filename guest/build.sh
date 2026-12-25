@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds out/glass-vm-guest.zip. Run as root on an ARM64 Debian or Ubuntu.
+# Builds out/vm-droid-guest.zip. Run as root on an ARM64 Debian or Ubuntu.
 set -euo pipefail
 cd "$(dirname "$0")"
 out="$PWD/out"
@@ -10,11 +10,15 @@ mkdir -p "$out"
 make -C present clean glassvm-present
 make -C vulkan-layer clean libglassvm_gpu_apps.so
 make -C gltest clean glassvm-gltest
+make -C disk clean vmdroid-disk
 
 mmdebstrap --arch=arm64 --variant=apt \
   --include="$(grep -v '^#' packages.txt | paste -sd,)" \
   --keyring=/usr/share/keyrings/debian-archive-keyring.gpg \
   trixie "$root" http://deb.debian.org/debian
+
+# Such as /usr/local/man. They are Debian's, not ours, see the list of owned files below.
+debian_links="$(cd "$root" && find usr/local -type l)"
 
 cp -r --no-preserve=ownership overlay/. "$root/"
 install -Dm644 agent/glassvm_agent.py "$root/usr/local/lib/glassvm/glassvm_agent.py"
@@ -22,12 +26,17 @@ install -m644 agent/glassvm_files.py "$root/usr/local/lib/glassvm/glassvm_files.
 install -m644 vulkan-layer/libglassvm_gpu_apps.so "$root/usr/local/lib/glassvm/"
 install -m755 present/glassvm-present "$root/usr/local/bin/glassvm-present"
 install -m755 gltest/glassvm-gltest "$root/usr/local/bin/glassvm-gltest"
+install -m755 disk/vmdroid-disk "$root/usr/local/lib/glassvm/vmdroid-disk"
+install -m755 disk/disk.sh "$root/usr/local/lib/glassvm/vmdroid-disk.sh"
+install -Dm755 disk/hook "$root/etc/initramfs-tools/hooks/vmdroid-disk"
+install -Dm755 disk/local-top "$root/etc/initramfs-tools/scripts/local-top/vmdroid-disk"
 chmod 755 "$root"/usr/local/bin/glassvm-*
 chmod 755 "$root/usr/local/bin/firefox-esr" "$root/usr/local/bin/chromium"
 chmod 440 "$root/etc/sudoers.d/glass"
-echo glass-vm > "$root/etc/hostname"
-printf '127.0.0.1 localhost\n127.0.1.1 glass-vm\n' > "$root/etc/hosts"
-echo '/dev/vda / ext4 defaults,noatime,x-systemd.growfs 0 1' > "$root/etc/fstab"
+echo vm-droid > "$root/etc/hostname"
+printf '127.0.0.1 localhost\n127.0.1.1 vm-droid\n' > "$root/etc/hosts"
+# The encrypted data disk. The initramfs makes and opens it, see disk/.
+echo '/dev/mapper/vmdroid / ext4 defaults,noatime,discard 0 1' > "$root/etc/fstab"
 echo 'LANG=C.UTF-8' > "$root/etc/default/locale"
 : > "$root/etc/machine-id"
 
@@ -60,12 +69,27 @@ driver="$root/usr/local/lib/glassvm/libvulkan_gfxstream.so"
 mesa/build.sh "$(chroot "$root" dpkg-query -W -f '${source:Version}' mesa-vulkan-drivers)" "$driver"
 chroot "$root" ldd "${driver#"$root"}" | tee /dev/stderr | { ! grep 'not found'; }
 
+# What an update takes from a newer system disk, and removes when a later version no longer lists it.
+# Everything else belongs to apt or to the person. In /usr/local that is all but our own files, so
+# these are listed one by one. Debian's packages put no files there, only links.
+owned="$root/usr/share/glassvm/owned-files"
+mkdir -p "$(dirname "$owned")"
+{
+  printf '%s\n' /usr/local/lib/glassvm /etc/glassvm "/lib/modules/$kernel"
+  (cd "$root" && find usr/local -type f -o -type l) | grep -vxF "$debian_links" | sed 's|^|/|' | grep -v '^/usr/local/lib/glassvm/' | sort
+  (cd overlay && find . -type f -o -type l) | sed 's|^\.||' | grep -vE '^/(usr/local|etc/glassvm)/' | sort
+  printf '%s\n' /etc/initramfs-tools/hooks/vmdroid-disk /etc/initramfs-tools/scripts/local-top/vmdroid-disk \
+    /usr/share/glassvm/owned-files
+} > "$owned"
+while read -r path; do [ -e "$root$path" ] || [ -L "$root$path" ] || { echo "not in the image: $path"; exit 1; }; done < "$owned"
+
 mount -t proc proc "$root/proc"
 # The chroot has no name resolution, so the description of Flathub is fetched out here.
 curl -fsSL https://dl.flathub.org/repo/flathub.flatpakrepo -o "$root/tmp/flathub.flatpakrepo"
 chroot "$root" flatpak remote-add --if-not-exists flathub /tmp/flathub.flatpakrepo
 rm "$root/tmp/flathub.flatpakrepo"
 chroot "$root" update-initramfs -u -k "$kernel"
+disk/check_initrd.sh "$root" "$kernel"
 umount "$root/proc"
 chroot "$root" apt-get clean
 rm -rf "$root"/var/lib/apt/lists/*
@@ -74,11 +98,11 @@ python3 extract_kernel.py "$(ls "$root"/boot/vmlinuz-* | sort -V | tail -1)" "$o
 cp "$(ls "$root"/boot/initrd.img-* | sort -V | tail -1)" "$out/initrd.img"
 chroot "$root" dpkg-query -W > "$out/packages.list"
 
-# What is installed plus room to start with. The app grows it on the phone.
-rm -f "$out/rootfs.img" "$out/glass-vm-guest.zip"
+# Only what is installed: it is attached read-only and copied to the data disk.
+rm -f "$out/rootfs.img" "$out/vm-droid-guest.zip"
 used="$(du -sm --one-file-system "$root" | cut -f1)"
 echo "the system uses $used MiB"
-truncate -s "$((used * 115 / 100 + 1200))M" "$out/rootfs.img"
+truncate -s "$((used * 115 / 100 + 300))M" "$out/rootfs.img"
 mkfs.ext4 -q -m 1 -L glassvm -d "$root" "$out/rootfs.img"
-(cd "$out" && zip -6 glass-vm-guest.zip vmlinuz initrd.img rootfs.img)
+(cd "$out" && zip -6 vm-droid-guest.zip vmlinuz initrd.img rootfs.img)
 ls -lh "$out"

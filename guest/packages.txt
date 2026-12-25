@@ -2,6 +2,7 @@ adwaita-icon-theme
 appstream
 ca-certificates
 chromium
+cryptsetup-bin
 curl
 dbus
 dbus-user-session
@@ -46,6 +47,7 @@ pulseaudio-utils
 python3
 python3-evdev
 python3-fusepy
+rsync
 seatd
 sudo
 swaybg

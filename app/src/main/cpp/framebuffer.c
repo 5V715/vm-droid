@@ -63,7 +63,7 @@ static void set_reading(volatile struct scfb *fb, uint64_t seq) {
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
 }
 
-JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_map(JNIEnv *env, jclass type, jint fd, jlong size) {
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_map(JNIEnv *env, jclass type, jint fd, jlong size) {
     (void)env, (void)type;
     void *memory = mmap(NULL, (size_t)size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     return memory == MAP_FAILED ? 0 : (jlong)(uintptr_t)memory;
@@ -71,7 +71,7 @@ JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_map(JNI
 
 // crosvm may map ashmem, but not an app's memfd. Where SharedMemory hands out a memfd, this opens
 // the ashmem device that libcutils uses. Returns a descriptor or -errno.
-JNIEXPORT jint JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_openAshmem(JNIEnv *env, jclass type, jlong size) {
+JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_openAshmem(JNIEnv *env, jclass type, jlong size) {
     (void)env, (void)type;
     char path[64] = "/dev/ashmem", id[37] = {0};
     int boot_id = open("/proc/sys/kernel/random/boot_id", O_RDONLY | O_CLOEXEC);
@@ -90,31 +90,48 @@ JNIEXPORT jint JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_openAshm
 }
 
 // Clears the header before a VM starts, so frames of the previous VM are not shown.
-JNIEXPORT void JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_reset(JNIEnv *env, jclass type, jlong base) {
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_reset(JNIEnv *env, jclass type, jlong base) {
     (void)env, (void)type;
     memset((void *)(uintptr_t)base, 0, sizeof(struct scfb));
     sync_cache((void *)(uintptr_t)base, sizeof(struct scfb));
 }
 
-JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_create(JNIEnv *env, jclass type) {
+// Zeroes everything after a VM has ended, so that its last picture does not stay in memory, and gives the memory
+// back where the kernel allows that. A presenter that still runs finds no valid header and shows nothing.
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_wipe(JNIEnv *env, jclass type, jlong base, jlong size) {
+    (void)env, (void)type;
+    void *memory = (void *)(uintptr_t)base;
+    memset(memory, 0, (size_t)size);
+    // Zeros that only wait in the cache could later overwrite what the next VM draws, see sync_cache.
+    sync_cache(memory, (size_t)size);
+    madvise(memory, (size_t)size, MADV_REMOVE); // without it the zeros stay, which is all that matters
+}
+
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_create(JNIEnv *env, jclass type) {
     (void)env, (void)type;
     struct presenter *p = calloc(1, sizeof *p);
     return (jlong)(uintptr_t)p;
 }
 
-JNIEXPORT void JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_stop(JNIEnv *env, jclass type, jlong presenter) {
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_stop(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
     atomic_store(&((struct presenter *)(uintptr_t)presenter)->stop, 1);
 }
 
-JNIEXPORT void JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_destroy(JNIEnv *env, jclass type, jlong presenter) {
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_destroy(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
     free((void *)(uintptr_t)presenter);
 }
 
-JNIEXPORT jlong JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_frames(JNIEnv *env, jclass type, jlong presenter) {
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_frames(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
     return atomic_load(&((struct presenter *)(uintptr_t)presenter)->frames);
+}
+
+// The number of the guest's newest frame, which counts its frames. Only for the log.
+JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_published(JNIEnv *env, jclass type, jlong base) {
+    (void)env, (void)type;
+    return (jlong)load_seq((volatile struct scfb *)(uintptr_t)base);
 }
 
 struct layout {
@@ -155,13 +172,21 @@ static void copy(const ANativeWindow_Buffer *target, const uint8_t *source, cons
 }
 
 // Shows frames until stop(). Returns 0, or a negative number if the surface stopped accepting frames.
-JNIEXPORT jint JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_present(JNIEnv *env, jclass type, jlong presenter,
-                                                                           jobject surface, jlong base, jlong size) {
+// `listener` learns each new size before the first frame that has it is posted.
+JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(JNIEnv *env, jclass type, jlong presenter,
+                                                                           jobject surface, jlong base, jlong size,
+                                                                           jobject listener) {
     (void)type;
     struct presenter *p = (struct presenter *)(uintptr_t)presenter;
     volatile struct scfb *fb = (volatile struct scfb *)(uintptr_t)base;
     ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
     if (!window) return -1;
+    jmethodID on_size = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, listener), "onSize", "(II)V");
+    if (!on_size) {
+        (*env)->ExceptionClear(env);
+        ANativeWindow_release(window);
+        return -5;
+    }
 
     struct layout shown = {0};
     uint64_t last = 0;
@@ -192,6 +217,12 @@ JNIEXPORT jint JNICALL Java_dev_silas_glassvm_display_NativeFramebuffer_present(
                     result = -2;
                     break;
                 }
+            }
+            (*env)->CallVoidMethod(env, listener, on_size, w, h);
+            if ((*env)->ExceptionCheck(env)) {
+                (*env)->ExceptionClear(env); // the result reports it; nothing above would catch it
+                result = -5;
+                break;
             }
         }
         // Only the changed rectangle, unless a frame was skipped or the size is new.

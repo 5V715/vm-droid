@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>VM Droid</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <video id="screen" autoplay muted playsinline tabindex="0" aria-label="Linux desktop" hidden></video>
+
+  <audio id="sound"></audio>
+
+  <div id="toolbar" hidden>
+    <button id="handle" type="button" aria-label="Toolbar" aria-expanded="false" aria-controls="bar"><span></span></button>
+    <div id="bar">
+      <div class="buttons">
+        <button id="fullscreen" type="button" aria-pressed="false">Full screen</button>
+        <button id="lock" type="button" aria-pressed="false">Lock pointer</button>
+        <button type="button" data-combo="esc">Esc</button>
+        <button type="button" data-combo="tab">Tab</button>
+        <button type="button" data-combo="super">Super</button>
+        <button type="button" data-combo="alt-tab">Alt+Tab</button>
+        <button type="button" data-combo="ctrl-alt-del">Ctrl+Alt+Del</button>
+        <button id="keyboard" type="button" aria-pressed="false">Keyboard</button>
+        <button id="mute" type="button" aria-pressed="false">Mute</button>
+        <div class="with-hint">
+          <button id="microphone" type="button" aria-pressed="false">Microphone</button>
+          <span id="microphone-hint" role="status" hidden>A program in Linux is listening for a microphone</span>
+        </div>
+        <button id="smooth" type="button" aria-pressed="false">Smooth playback</button>
+        <button id="logout" type="button">Log out</button>
+      </div>
+      <button id="sound-hint" type="button" hidden>Sound is off — click to turn it on</button>
+      <p id="sound-problem" role="status" hidden>This browser cannot play the sound.</p>
+      <div id="clipboard" hidden>
+        <p id="clipboard-text" aria-label="Copied in Linux"></p>
+        <button id="copy" type="button">Copy</button>
+      </div>
+      <p id="clipboard-notice" role="status" hidden></p>
+      <p id="video-notice" role="status" hidden></p>
+      <p id="stats"></p>
+    </div>
+  </div>
+
+  <input id="softkeys" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+         tabindex="-1" aria-label="Type into Linux">
+
+  <main id="login" hidden>
+    <form class="card">
+      <h1>VM Droid</h1>
+      <label for="code">Code</label>
+      <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="11"
+             required aria-describedby="hint">
+      <p id="hint">Enter the code shown on the phone</p>
+      <p id="login-message" role="alert"></p>
+      <button type="submit">Log in</button>
+    </form>
+  </main>
+
+  <div id="status" role="status" hidden>
+    <p id="status-text"></p>
+    <button id="again" type="button" hidden>Try again</button>
+  </div>
+
+  <noscript><p>This page needs JavaScript.</p></noscript>
+</body>
+</html>

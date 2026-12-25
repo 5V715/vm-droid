@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <rect width="108" height="108" rx="24" fill="#121726"/>
+  <!-- Screen and stand together span 28..84: up by 2 to centre them. -->
+  <g transform="translate(0 -2)">
+    <rect x="22" y="30" width="64" height="42" rx="6" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+    <path d="M44 82h20" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+    <rect x="45" y="36" width="18" height="30" rx="4" fill="#FFB454"/>
+    <path d="M51 47l4 4l-4 4" fill="none" stroke="#121726" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

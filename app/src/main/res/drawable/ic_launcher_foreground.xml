@@ -1,7 +1,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#7FE3D4" android:strokeWidth="4" android:strokeLineJoin="round"
-        android:pathData="M28,42h22v20a6,6 0 0 1 -6,6h-10a6,6 0 0 1 -6,-6zM58,42h22v20a6,6 0 0 1 -6,6h-10a6,6 0 0 1 -6,-6zM50,48h8" />
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M34,50l5,4l-5,4M64,58h9" />
+    <!-- Drawn on 108 units as designed. Its middle is at 56, so up by 2 (1.56 once shrunk), and shrunk into the
+         66 dp safe circle that every mask shows. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.78" android:scaleY="0.78"
+        android:translateY="-1.56">
+        <!-- The screen around the phone, and its stand. -->
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:pathData="M28,30H80A6,6 0 0 1 86,36V66A6,6 0 0 1 80,72H28A6,6 0 0 1 22,66V36A6,6 0 0 1 28,30Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M44,82H64" />
+        <!-- The phone and the prompt on it. -->
+        <path android:fillColor="#FFB454" android:pathData="M49,36H59A4,4 0 0 1 63,40V62A4,4 0 0 1 59,66H49A4,4 0 0 1 45,62V40A4,4 0 0 1 49,36Z" />
+        <path android:strokeColor="#121726" android:strokeWidth="2.6" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:pathData="M51,47l4,4l-4,4" />
+    </group>
 </vector>

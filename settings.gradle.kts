@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "glass-vm"
+rootProject.name = "vm-droid"
 include(":app")

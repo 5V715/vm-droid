@@ -6,7 +6,7 @@
 
 **Architecture:** the app and guest start as a copy of glass-vm. The guest gains an early-boot step that installs onto and unlocks a LUKS data disk with a key the app sends over vsock. The app replaces the external display with an HTTPS server (login, signalling, static page) and a WebRTC peer that encodes the existing shared framebuffer in hardware and bridges a data channel to the existing control link.
 
-**Tech Stack:** Kotlin, Jetpack Compose, AVF by reflection (from glass-vm), androidx.biometric, Android Keystore, Ktor server (Netty engine) with BouncyCastle for the self-signed certificate, libwebrtc (`io.getstream:stream-webrtc-android`), TypeScript + esbuild + vitest for the page, Debian 13 guest with cryptsetup, Python tests in QEMU.
+**Tech Stack:** Kotlin, Jetpack Compose, AVF by reflection (from glass-vm), androidx.biometric, Android Keystore, Ktor server (Netty engine) with BouncyCastle for the self-signed certificate, libwebrtc (`io.github.webrtc-sdk:android`), TypeScript + esbuild + vitest for the page, Debian 13 guest with cryptsetup, Python tests in QEMU.
 
 **Spec:** `docs/superpowers/specs/2026-12-22-vm-droid-design.md`. glass-vm's own design (linked there) explains everything that is copied.
 
@@ -275,7 +275,7 @@ class WebServer(certificate: Certificate, codes: Codes, sessions: Sessions, asse
 - The certificate carries no address names (a changing address must not need a new certificate; the browser warning is accepted once per origin anyway). Its private key file lives in the app's private storage, password from the Keystore without user authentication.
 - Routes: `GET /` and `GET /assets/{name}` from `assets`; `POST /login` (form field `code`) → 204 and `Set-Cookie: session=<token>; Secure; HttpOnly; SameSite=Strict; Path=/`, or 401 `{"error":"wrong"|"blocked"}` or 400 for malformed; `POST /logout` → 204, ends the session; WebSocket `/signal` → 401 without a valid session cookie, closes when the session ends. Everything else 404. Request bodies over 1 KiB and WebSocket text frames over 64 KiB are refused. Headers on every response: `Content-Security-Policy: default-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`.
 - `POST` requests must carry an `Origin` equal to the request's own origin, else 403.
-- mDNS: `NsdManager` service `_https._tcp`, name `vm-droid`, while the server runs.
+- mDNS: `NsdManager` service `_https._tcp`, name `vm-droid`, while the server runs. It is for discovery only; it gives no host name.
 
 - [ ] **Step 1: Write the tests** (Ktor `testApplication` for routes; a real start on a free port for TLS):
 
@@ -419,7 +419,7 @@ class StartFlow(keys: DiskKeys, disk: DataDisk, wrapperCanCreate: () -> Boolean,
 ```
 
 - Rules: no data disk yet → needs an enrolled strong biometric (else `NeedFingerprintSetup`), creates key and recovery key, shows the recovery key once with a "I saved it" confirmation before the VM starts. Installed + key present → fingerprint → `Unlock`. `KeyGone` → `NeedRecoveryKey("The fingerprint key is no longer valid.")`. With a typed recovery key: if a biometric is enrolled, make a new wrapper key and disk key (`Recover(recovery, newKey)`), else `Recover(recovery, null)`. `NotConfirmed` → `Failed("Not confirmed.")`, nothing changes.
-- Screen while off: Start, Import image, Settings (graphics, memory, layout, maximum size, disk size before install, shared folder with the note "Files in this folder are outside the encrypted disk", Reinstall Linux with a typed confirmation), Log. While opening: progress for install and update. While running: renderer line (as glass-vm), every address from `Addresses` as `https://<ip>:8443` plus `https://vm-droid.local:8443`, the code in large digits with a countdown, "Logins are blocked" with "Allow logins", the certificate fingerprint behind "Details", who is connected with Disconnect, stream statistics, Shut down. `FLAG_SECURE` on the activity.
+- Screen while off: Start, Import image, Settings (graphics, memory, layout, maximum size, disk size before install, shared folder with the note "Files in this folder are outside the encrypted disk", Reinstall Linux with a typed confirmation), Log. While opening: progress for install and update. While running: renderer line (as glass-vm), every address from `Addresses` as `https://<ip>:8443`, the code in large digits with a countdown, "Logins are blocked" with "Allow logins", the certificate fingerprint behind "Details", who is connected with Disconnect, stream statistics, Shut down. `FLAG_SECURE` on the activity.
 - `VmService` owns `WebServer` and `Peer` for the lifetime of the VM, holds a `WifiManager.WIFI_MODE_FULL_LOW_LATENCY` lock next to the wake lock, and watches `ConnectivityManager` to refresh the address list. Its notification says "Linux is running" and, when someone is connected, the browser's name.
 
 - [ ] **Step 1: Write the tests** (fakes for wrapper and disk):

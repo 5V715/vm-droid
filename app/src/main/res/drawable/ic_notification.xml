@@ -1,4 +1,10 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:pathData="M3,5h18v12h-18zM8,20h8M7,9l3,2l-3,2M12,13h4" />
+    android:width="24dp" android:height="24dp" android:viewportWidth="76" android:viewportHeight="76">
+    <!-- The launcher icon's drawing in one colour, with thicker strokes for the status bar. -->
+    <group android:translateX="-16" android:translateY="-18">
+        <!-- The screen around the phone, and its stand. -->
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:pathData="M28,30H80A6,6 0 0 1 86,36V66A6,6 0 0 1 80,72H28A6,6 0 0 1 22,66V36A6,6 0 0 1 28,30Z" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round" android:pathData="M44,82H64" />
+        <path android:fillColor="#FFFFFF" android:pathData="M49,36H59A4,4 0 0 1 63,40V62A4,4 0 0 1 59,66H49A4,4 0 0 1 45,62V40A4,4 0 0 1 49,36Z" />
+    </group>
 </vector>

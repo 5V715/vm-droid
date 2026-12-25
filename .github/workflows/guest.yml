@@ -17,18 +17,27 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install tools
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends qemu-system-arm ipxe-qemu python3-numpy python3-pil \
             mmdebstrap debian-archive-keyring gcc libwayland-dev libwayland-bin pkg-config libvulkan-dev \
-            libegl-dev libgles-dev wayland-protocols
+            libegl-dev libgles-dev wayland-protocols cryptsetup-bin rsync
 
       - name: Agent tests
         working-directory: guest/agent
         run: python3 -m unittest -v
+
+      - name: Disk protocol test
+        run: |
+          # With it the test can also try the vsock listener. Not every runner has it.
+          sudo modprobe vsock_loopback || true
+          python3 guest/disk/test_protocol.py
+
+      - name: Disk steps test
+        run: python3 guest/disk/test_disk.py
 
       - name: Vulkan layer tests
         run: make -C guest/vulkan-layer check
@@ -37,6 +46,10 @@ jobs:
         run: |
           sudo guest/build.sh
           sudo chown -R "$USER" guest/out
+
+      - name: Disk test
+        timeout-minutes: 40
+        run: python3 guest/disk_test.py || { for log in guest/out/console-disk-*.log; do echo "==== $log"; tail -c 3000 "$log"; done; exit 1; }
 
       - name: Boot test
         timeout-minutes: 35
@@ -50,15 +63,11 @@ jobs:
         timeout-minutes: 25
         run: python3 guest/boot_test.py firefox || { grep -av 'vk [0-9]*:' guest/out/console-firefox.log | tail -80; exit 1; }
 
-      - name: Firefox comparison
-        timeout-minutes: 50
-        run: python3 guest/gpu_apps_test.py firefox || { grep -av 'png \|vk ' guest/out/console-gpu-apps-safe.log | tail -c 6000; grep -a 'png chromium-\(software\|gpu\) ' guest/out/console-gpu-apps-safe.log; exit 1; }
-
       - name: Show the end of the console log
         if: always()
         run: tail -c 12000 guest/out/console.log || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: guest-boot-test
@@ -68,9 +77,9 @@ jobs:
             guest/out/packages.list
           retention-days: 3
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: glass-vm-guest
-          path: guest/out/glass-vm-guest.zip
+          name: vm-droid-guest
+          path: guest/out/vm-droid-guest.zip
           compression-level: 0
           retention-days: 5

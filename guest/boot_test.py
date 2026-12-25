@@ -3,6 +3,7 @@
 
 The VM's memory is a file here, so the picture is read the way the Android app reads it: raw
 pixels from the region the guest writes. There is no GPU, so this covers software rendering only.
+Linux runs from an encrypted data disk, which is installed first. disk_test.py covers that step.
 
 With "firefox" as argument it checks a web page instead. Firefox then renders like with a GPU, but
 with Mesa's CPU Vulkan driver in place of the phone's.
@@ -36,6 +37,7 @@ MEMORY, REGION, TOP_GAP = 3072 * MIB, 72 * MIB, 4 * MIB
 RAM_BASE = 0x40000000  # QEMU's; crosvm uses 0x80000000
 OFFSET = MEMORY - TOP_GAP - REGION
 RAM_FILE = pathlib.Path("/dev/shm/glassvm-ram")
+DATA = OUT / ("data-firefox.img" if FIREFOX else "data-boot.img")
 
 
 class Screen:
@@ -74,6 +76,28 @@ class Screen:
         return pixels.astype(int)
 
 
+def check_menu(before, after, x, y):
+    """The menu opens with its corner at the pointer, so that is where the picture has to change."""
+    changed = (np.abs(before - after).max(axis=2) > 16)[:-40]  # without the bar at the bottom and its clock
+    height, width = changed.shape
+    print(f"  right click at {x},{y}")
+    # What else changed, for the log: the pointer itself, for example.
+    for top in range(0, height, 40):
+        for left in range(0, width, 40):
+            tile = changed[top:top + 40, left:left + 40]
+            if tile.any() and not (x - 40 < left < x + 240 and y - 40 < top < y + 320):
+                rows, columns = np.nonzero(tile)
+                at = top + rows[0], left + columns[0]
+                print(f"    {tile.sum()} pixels from {left + columns.min()},{top + rows.min()} to {left + columns.max()},"
+                      f"{top + rows.max()}, the first from {before[at]} to {after[at]}")
+    here = changed[y + 10:y + 110, x + 10:x + 80].mean()
+    far_x, far_y = (0 if x > width / 2 else width - 300), (0 if y > height / 2 else height - 200)
+    far = changed[far_y:far_y + 200, far_x:far_x + 300].mean()
+    print(f"  changed there {here:.1%}, in the opposite corner {far:.1%}")
+    assert here > 0.5, "the menu is not where the pointer is"
+    assert far < 0.02, "the menu is far away from the pointer"  # a pointer that was there is less than that
+
+
 def changed_share(a, b):
     return float((np.abs(a - b).max(axis=2) > 16).mean())
 
@@ -83,12 +107,14 @@ with open(RAM_FILE, "wb") as file:
 ram = open(RAM_FILE, "r+b")
 screen = Screen(mmap.mmap(ram.fileno(), MEMORY))
 
+fake_phone.new_data_disk(DATA)
+sockets = tempfile.TemporaryDirectory()
 qemu = subprocess.Popen([
     "qemu-system-aarch64", "-M", "virt,memory-backend=ram", "-cpu", "cortex-a72", "-smp", "4",
     "-m", str(MEMORY // MIB), "-object", f"memory-backend-file,id=ram,size={MEMORY},mem-path={RAM_FILE},share=on",
     "-nographic", "-kernel", str(OUT / "vmlinuz"), "-initrd", str(OUT / "initrd.img"),
-    "-drive", f"file={OUT / 'rootfs.img'},if=virtio,format=raw,snapshot=on",
-    "-append", f"root=/dev/vda rw console=ttyAMA0 mem={OFFSET // MIB}M drm_kms_helper.fbdev_emulation=0 glassvm.gpu={GRAPHICS} glassvm.xkb=de "
+    *fake_phone.disk_arguments(OUT / "rootfs.img", DATA, sockets.name + "/disk"),
+    "-append", f"{fake_phone.DISK_BOOT} rw console=ttyAMA0 mem={OFFSET // MIB}M drm_kms_helper.fbdev_emulation=0 glassvm.gpu={GRAPHICS} glassvm.xkb=de "
                f"glassvm.listen=tcp glassvm.fb={RAM_BASE + OFFSET:#x} glassvm.fbsize={REGION:#x}",
     "-netdev", f"user,id=n,hostfwd=tcp:127.0.0.1:{agent.CONTROL_PORT}-:{agent.CONTROL_PORT}"
                f",hostfwd=tcp:127.0.0.1:{agent.AUDIO_PORT}-:{agent.AUDIO_PORT}"
@@ -145,6 +171,7 @@ def share_folder():
 threading.Thread(target=share_folder, daemon=True).start()
 
 try:
+    fake_phone.open_disk(sockets.name + "/disk")
     control, info = connect()
     print("HELLO", info)
     assert FIREFOX or (info["accelerated"] is False and info["renderer"] == "software (selected)")
@@ -164,8 +191,8 @@ try:
 
     threading.Thread(target=receive, daemon=True).start()
 
-    def send(*events):
-        agent.write_msg(control, agent.INPUT, b"".join(struct.pack(">HHi", *event) for event in events))
+    def send(*events, kind=agent.INPUT):
+        agent.write_msg(control, kind, b"".join(struct.pack(">HHi", *event) for event in events))
 
     def start(width, height):
         agent.write_msg(control, agent.START, struct.pack(">HHH", width, height, 60))
@@ -236,9 +263,22 @@ try:
     send((agent.EV_KEY, 0x111, 1))
     send((agent.EV_KEY, 0x111, 0))
     screen.settle()
-    share = changed_share(before, screen.picture("2-menu.png", size))
+    menu = screen.picture("2-menu.png", size)
+    share = changed_share(before, menu)
     print(f"menu changed {share:.1%} of the picture")
     assert share > 0.005, "right click did not open the menu"
+    check_menu(before, menu, 400, 150)
+
+    # The same with the absolute pointer, which only says where it is, somewhere else.
+    send((agent.EV_KEY, 1, 1), (agent.EV_KEY, 1, 0))
+    screen.settle()
+    closed = screen.picture("2-closed.png", size)
+    spot = (900, 400)
+    send(*((agent.EV_ABS, axis, round((spot[axis] + 0.5) * 65535 / size[axis])) for axis in (0, 1)), kind=agent.ABS_INPUT)
+    send((agent.EV_KEY, 0x111, 1), kind=agent.ABS_INPUT)
+    send((agent.EV_KEY, 0x111, 0), kind=agent.ABS_INPUT)
+    screen.settle()
+    check_menu(closed, screen.picture("2-menu-absolute.png", size), *spot)
 
     # Escape, then Super+Enter opens a terminal: proves the keyboard.
     for code, value in ((1, 1), (1, 0), (125, 1), (28, 1), (28, 0), (125, 0)):
@@ -381,3 +421,4 @@ finally:
     if qemu.poll() is None:
         qemu.kill()
     RAM_FILE.unlink()
+    DATA.unlink()
