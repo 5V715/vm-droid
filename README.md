@@ -404,7 +404,8 @@ same moment.
 
 - **Linux:** new pictures that Linux put into the memory it shares with the app. That is not what a program says it
   draws: the app asks Linux for a desktop of 60 Hz, and a program can draw more often than the desktop takes a
-  picture.
+  picture. Linux also waits for the app to finish reading a picture before it writes over it, so a slow copy in the
+  app can lower this number too.
 - **picked up:** those that the app copied out of that memory.
 - **to the encoder:** frames handed to the video library. A picture that stands still is handed over again about
   once a second, so here this can be more than what was picked up.
