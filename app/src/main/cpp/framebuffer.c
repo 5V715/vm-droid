@@ -23,7 +23,7 @@
 
 #define BGRA_8888 5 // HAL_PIXEL_FORMAT_BGRA_8888, accepted by buffer queues but missing in the NDK
 
-// The pictures read since take_reads() and how long they were held, from set_reading(seq) to set_reading(0).
+// The pictures read since the last takeReads and how long they were held, from set_reading(seq) to set_reading(0).
 struct reads {
     int64_t pictures, total_ns;
     int64_t longest_wait_ns, longest_copy_ns; // of the one held longest
