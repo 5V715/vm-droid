@@ -7,6 +7,12 @@ import android.system.Os
 import android.view.Surface
 import java.io.IOException
 
+/**
+ * How long a presenter held the guest's pictures, from marking one as being read to releasing it, which is when the
+ * guest may have to wait. The longest single time is split into waiting for the surface's buffer and copying.
+ */
+internal data class Reads(val pictures: Long, val totalNs: Long, val longestWaitNs: Long, val longestCopyNs: Long)
+
 /** Called by name from framebuffer.c. */
 internal fun interface SizeListener {
     fun onSize(width: Int, height: Int)
@@ -25,6 +31,7 @@ internal object NativeFramebuffer {
     @JvmStatic external fun stop(presenter: Long)
     @JvmStatic external fun destroy(presenter: Long)
     @JvmStatic external fun frames(presenter: Long): Long
+    @JvmStatic external fun takeReads(presenter: Long, into: LongArray)
     @JvmStatic external fun published(base: Long): Long
     @JvmStatic external fun present(presenter: Long, surface: Surface, base: Long, size: Long, listener: SizeListener): Int
 }

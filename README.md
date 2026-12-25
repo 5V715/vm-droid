@@ -398,14 +398,20 @@ Of addresses, these lines contain only private ones of the local network, the ph
 
 After each "Stream: …" and "Stream changed: …" line comes one that says how many frames a second got how far, in
 the last second: `Stream stages: Linux <a>, picked up <b>, to the encoder <c>, encoded <d>, sent <e> fps`, then
-`encode <n> ms per frame` and `encoder asked for <n> fps`. Read it from left to right: where a number first drops
+`encode <n> ms per frame`, `encoder asked for <n> fps` and
+`read <mean> ms per picture (longest <max> ms: waiting <w> ms, copying <c> ms)`. Read it from left to right: where a number first drops
 clearly, frames are lost. A difference of a frame or two says nothing, as the counts are not taken at quite the
 same moment.
 
+If every stage shows the same low number, nothing is lost after Linux's memory, so look at `read … ms per
+picture`. At 60 pictures a second there are 16.7 ms for each. A read time near or above that means that the phone's
+side holds Linux back; a small read time means that Linux itself delivers too few. One long hold can hide in a small
+mean, so look at the longest too.
+
 - **Linux:** new pictures that Linux put into the memory it shares with the app. That is not what a program says it
-  draws: the app asks Linux for a desktop of 60 Hz, and a program can draw more often than the desktop takes a
-  picture. Linux also waits for the app to finish reading a picture before it writes over it, so a slow copy in the
-  app can lower this number too.
+  draws: the app asks Linux for a desktop of 60 Hz, so it is at most about 60, and a program can draw more often
+  than that. Linux also waits for the app to finish reading a picture before it writes over it, so a slow read in
+  the app can lower this number too.
 - **picked up:** those that the app copied out of that memory.
 - **to the encoder:** frames handed to the video library. A picture that stands still is handed over again about
   once a second, so here this can be more than what was picked up.
@@ -413,6 +419,9 @@ same moment.
 - **encode … ms per frame:** how long a frame took from going into the encoder to coming out, on average.
 - **encoder asked for:** the frame rate that the video library last told the encoder, with its bit rate. It is not
   a count, and not by itself a limit.
+- **read … ms per picture:** how long the app held a picture, from marking it as being read to releasing it: the
+  average, and the longest one split into waiting (mostly for a free buffer to copy into) and copying. It is left
+  out if no picture was read.
 
 What cannot be known is left out.
 

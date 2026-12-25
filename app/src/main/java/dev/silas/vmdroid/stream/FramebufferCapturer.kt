@@ -2,6 +2,7 @@ package dev.silas.vmdroid.stream
 
 import android.view.Surface
 import dev.silas.vmdroid.display.Presenter
+import dev.silas.vmdroid.display.Reads
 import dev.silas.vmdroid.display.SharedFramebuffer
 import org.webrtc.CapturerObserver
 import org.webrtc.EglBase
@@ -40,6 +41,9 @@ internal class FramebufferCapturer(
 
     /** Frames posted by the current presenter. Those from [repeat] do not count. */
     val posted: Long get() = presenter?.frames ?: 0
+
+    /** See [Presenter.takeReads]. */
+    fun takeReads(): Reads? = presenter?.takeReads()
 
     /** Once; the memory stays the same when the VM starts again. */
     fun start(framebuffer: SharedFramebuffer) {

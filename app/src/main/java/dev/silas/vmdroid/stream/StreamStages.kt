@@ -1,5 +1,6 @@
 package dev.silas.vmdroid.stream
 
+import dev.silas.vmdroid.display.Reads
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -15,6 +16,8 @@ internal data class AppCounts(
     val pickedUp: Long? = null,
     /** Frames handed to libwebrtc, repeated ones too. */
     val toEncoder: Long? = null,
+    /** Of the pictures picked up since the counts before these: unlike the others, not a count since a start. */
+    val reads: Reads? = null,
 )
 
 /** libwebrtc's counters for the video that it sends, from statistics made at [atUs]. */
@@ -34,6 +37,18 @@ internal fun senderCounts(video: StatsEntry, atUs: Double) = SenderCounts(
 )
 
 internal data class StageCounts(val app: AppCounts, val sender: SenderCounts)
+
+/** Makes the lines of one connection, one after the other. */
+internal class StageMeter {
+    private var last: StageCounts? = null
+
+    /** Also when a connection that was interrupted is back: the next line is then not measured across the gap. */
+    fun connected() {
+        last = null
+    }
+
+    fun line(counts: StageCounts, askedFps: Int?): String? = stagesLine(last, counts, askedFps).also { last = counts }
+}
 
 /**
  * The log's line with the frame rate at each stage between Linux and the network, from the counts at two moments.
@@ -63,8 +78,23 @@ internal fun stagesLine(before: StageCounts?, after: StageCounts, askedFps: Int?
     } else {
         "encode ${String.format(Locale.ROOT, "%.1f", spent * 1000 / encoded)} ms per frame"
     }
-    val more = listOfNotNull(encodeTime, askedFps?.let { "encoder asked for $it fps" })
+    val more = listOfNotNull(encodeTime, askedFps?.let { "encoder asked for $it fps" }, after.app.reads?.let(::readTimes))
     return "Stream stages: " + (listOf(stages.joinToString() + " fps") + more).joinToString()
+}
+
+/** Null without a picture. */
+private fun readTimes(reads: Reads): String? {
+    if (reads.pictures <= 0) return null
+    val longest = reads.longestWaitNs + reads.longestCopyNs
+    return "read ${milliseconds(reads.totalNs.toDouble() / reads.pictures)} ms per picture " +
+        "(longest ${milliseconds(longest.toDouble())} ms: waiting ${milliseconds(reads.longestWaitNs.toDouble())} ms, " +
+        "copying ${milliseconds(reads.longestCopyNs.toDouble())} ms)"
+}
+
+/** One decimal below 10 ms, none from there, also for what rounds up to 10. */
+private fun milliseconds(ns: Double): String {
+    val ms = ns / 1e6
+    return String.format(Locale.ROOT, if (ms < 9.95) "%.1f" else "%.0f", ms)
 }
 
 /** Null if either is unknown or negative, or if the counter went back: then it started again in between. */

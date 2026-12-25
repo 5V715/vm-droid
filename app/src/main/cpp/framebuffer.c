@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -22,10 +23,35 @@
 
 #define BGRA_8888 5 // HAL_PIXEL_FORMAT_BGRA_8888, accepted by buffer queues but missing in the NDK
 
+// The pictures read since take_reads() and how long they were held, from set_reading(seq) to set_reading(0).
+struct reads {
+    int64_t pictures, total_ns;
+    int64_t longest_wait_ns, longest_copy_ns; // of the one held longest
+};
+
 struct presenter {
     atomic_int stop;
     atomic_long frames;
+    pthread_mutex_t lock; // guards `reads`, so that its figures always belong together
+    struct reads reads;
 };
+
+static int64_t now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+static void note_read(struct presenter *p, int64_t wait_ns, int64_t copy_ns) {
+    pthread_mutex_lock(&p->lock);
+    p->reads.pictures++;
+    p->reads.total_ns += wait_ns + copy_ns;
+    if (wait_ns + copy_ns >= p->reads.longest_wait_ns + p->reads.longest_copy_ns) {
+        p->reads.longest_wait_ns = wait_ns;
+        p->reads.longest_copy_ns = copy_ns;
+    }
+    pthread_mutex_unlock(&p->lock);
+}
 
 static void pause_us(long us) {
     struct timespec ts = {0, us * 1000};
@@ -110,6 +136,7 @@ JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_wipe(JNI
 JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_create(JNIEnv *env, jclass type) {
     (void)env, (void)type;
     struct presenter *p = calloc(1, sizeof *p);
+    pthread_mutex_init(&p->lock, NULL);
     return (jlong)(uintptr_t)p;
 }
 
@@ -120,12 +147,27 @@ JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_stop(JNI
 
 JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_destroy(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
-    free((void *)(uintptr_t)presenter);
+    struct presenter *p = (struct presenter *)(uintptr_t)presenter;
+    pthread_mutex_destroy(&p->lock);
+    free(p);
 }
 
 JNIEXPORT jlong JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_frames(JNIEnv *env, jclass type, jlong presenter) {
     (void)env, (void)type;
     return atomic_load(&((struct presenter *)(uintptr_t)presenter)->frames);
+}
+
+// Puts {pictures, total, longest wait, longest copy} into `into` and starts again from nothing. Only for the log.
+JNIEXPORT void JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_takeReads(JNIEnv *env, jclass type, jlong presenter,
+                                                                             jlongArray into) {
+    (void)type;
+    struct presenter *p = (struct presenter *)(uintptr_t)presenter;
+    pthread_mutex_lock(&p->lock);
+    struct reads r = p->reads;
+    p->reads = (struct reads){0};
+    pthread_mutex_unlock(&p->lock);
+    jlong values[] = {r.pictures, r.total_ns, r.longest_wait_ns, r.longest_copy_ns};
+    (*env)->SetLongArrayRegion(env, into, 0, 4, values);
 }
 
 // The number of the guest's newest frame, which counts its frames. Only for the log.
@@ -198,6 +240,7 @@ JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(
             continue;
         }
         // If `seq` is still the newest frame after this, the guest leaves its pixels and damage alone.
+        int64_t marked = now_ns();
         set_reading(fb, seq);
         struct layout l;
         if (load_seq(fb) != seq || !read_layout(fb, seq, (uint64_t)size, &l)) {
@@ -239,6 +282,7 @@ JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(
             result = -3;
             break;
         }
+        int64_t locked = now_ns();
         if (area.left < 0) area.left = 0;
         if (area.top < 0) area.top = 0;
         if (area.right > (int32_t)l.width) area.right = (int32_t)l.width;
@@ -248,6 +292,7 @@ JNIEXPORT jint JNICALL Java_dev_silas_vmdroid_display_NativeFramebuffer_present(
         if (area.left < area.right && area.top < area.bottom)
             copy(&target, (const uint8_t *)(uintptr_t)base + l.offset, &l, &area, swap);
         set_reading(fb, 0);
+        note_read(p, locked - marked, now_ns() - locked);
         if (ANativeWindow_unlockAndPost(window) != 0) {
             result = -4;
             break;

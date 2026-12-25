@@ -76,7 +76,10 @@ terminal. Note which choices are greyed out, with which line.
       the Log gets a `Stream:` line and after it a `Stream stages:` line. Copy both, any later such pair, and what
       gears printed. A pair describes one second only, so reload once or twice more for further samples. The first
       step from `Linux` to `sent` where the number drops clearly is where frames are lost (the README's "If it doesn't
-      work" says what each step counts).
+      work" says what each step counts). `Linux` is at most about 60, whatever gears prints, and that difference is not
+      a loss. If every step shows the same low number, look at `read … ms per picture`: at 60 pictures a second there
+      are 16.7 ms for each. A read time near or above that means that the phone's side holds Linux back; a small one
+      means that Linux itself delivers too few.
 - [ ] A browser that cannot play the chosen codec (for example HEVC in Firefox): the toolbar opens with "This browser
       cannot play HEVC (H.265). The picture uses H.264.", the picture comes, the Log has `Video codec: this browser
       does not offer HEVC (H.265), using H.264` and then `Video codec: H.264`.
